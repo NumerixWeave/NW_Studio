@@ -1,0 +1,36 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-gate
+dist-ssr
+*.local
+
+# build_all.sh output (copied platform bundles; kept out of Vite's dist/)
+bundles/
+
+# Rust / Tauri build artifacts (NEVER commit)
+src-tauri/target/
+src-tauri/gen/
+
+# Agent-tool state and the CI protocol-authority checkout
+.orchestra/
+.protocol-authority/
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

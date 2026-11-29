@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="./visual.css" />
+    <title>NumerixWeave visual fixture</title>
+    <script type="module" src="./fixture.ts" defer></script>
+  </head>
+  <body class="visual-fixture">
+    <div id="app-shell" data-visual-fixture="shell">
+      <header id="app-header">
+        <span id="app-title">
+          <span class="app-title-mark" aria-hidden="true">NW</span>
+          <span class="app-title-copy">
+            <strong>NumerixWeave</strong>
+            <small>Scientific configuration</small>
+          </span>
+        </span>
+        <span id="app-project" title="Active configuration">Cantilever study</span>
+        <span id="header-spacer"></span>
+        <span id="header-status" data-status="idle">ready</span>
+        <button id="btn-save" type="button">Save YAML</button>
+        <button id="btn-run" type="button">Run <span aria-hidden="true">▸</span></button>
+      </header>
+      <div id="app-body" class="app-body--workflow"></div>
+      <footer id="app-footer"><span id="footer-status">Visual fixture · local data</span></footer>
+    </div>
+  </body>
+</html>

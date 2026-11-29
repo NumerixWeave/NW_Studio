@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NumerixWeave — Config GUI</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+    <!-- App shell: header / [left | center | right] / footer -->
+    <div id="app-shell">
+
+      <!-- Header -->
+      <header id="app-header">
+        <span id="app-title">
+          <span class="app-title-mark" aria-hidden="true">NW</span>
+          <span class="app-title-copy">
+            <strong>NumerixWeave</strong>
+            <small>Scientific configuration</small>
+          </span>
+        </span>
+        <span id="app-project" title="Active configuration">Untitled configuration</span>
+        <span id="header-spacer"></span>
+        <span id="header-status" data-status="loading">loading…</span>
+        <button id="btn-save" type="button" aria-label="Save YAML">Save YAML</button>
+        <button id="btn-run"  type="button" aria-label="Run simulation">Run <span aria-hidden="true">▸</span></button>
+      </header>
+
+      <!-- Workspace/sidecar banner (hidden until needed) -->
+      <div id="app-banner" data-visible="false" data-kind="info" role="alert">
+        <span id="banner-message"></span>
+        <button id="btn-banner-action" type="button" style="margin-left:auto;"></button>
+        <button id="btn-banner-dismiss" type="button" aria-label="Dismiss">✕</button>
+      </div>
+
+      <!-- Production body: boot feedback is replaced by the workflow shell. -->
+      <div id="app-body" aria-busy="true">
+        <section class="app-boot-state" role="status" aria-live="polite">
+          <span class="app-boot-state__mark" aria-hidden="true">NW</span>
+          <strong>Preparing configuration workspace</strong>
+          <small>Connecting to the local simulation backend…</small>
+        </section>
+      </div>
+
+      <!-- Footer -->
+      <footer id="app-footer">
+        <span id="footer-status" data-status="loading">Initializing…</span>
+      </footer>
+
+    </div><!-- /#app-shell -->
+  </body>
+</html>

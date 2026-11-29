@@ -1,0 +1,95 @@
+/* Desktop theme tokens. No remote fonts or page-wide selectors: the Tauri
+ * shell must render offline. */
+:root {
+  color-scheme: light;
+
+  /* Brand palette. */
+  --nw-paper: #f7ead0;
+  --nw-paper-2: #fff8e7;
+  --nw-surface: #fffaf0;
+  --nw-elev: #f0dfbd;
+  --nw-ink: #2b2118;
+  --nw-muted: #6d5b45;
+  --nw-line: #9f744b;
+  --nw-line-soft: rgba(159, 116, 75, 0.35);
+  --nw-gold: #d8aa55;
+  --nw-teal: #2f6f78;
+  --nw-blue: #4e7d96;
+  --nw-sage: #718a5d;
+  --nw-rust: #a24d37;
+
+  /* System font stacks only; no runtime font request. */
+  --nw-font-display: ui-rounded, "Avenir Next Rounded", "Avenir Next", "Segoe UI", sans-serif;
+  --nw-font-body: "Avenir Next", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --nw-font-mono: "SFMono-Regular", "Cascadia Mono", "Roboto Mono", Consolas, monospace;
+
+  /* Desktop density and geometry. */
+  --nw-header-height: 52px;
+  --nw-footer-height: 24px;
+  --nw-shell-toolbar-height: 54px;
+  --nw-rail-width: 220px;
+  --nw-inspector-width: 360px;
+  --nw-control-height: 38px;
+  --nw-space-1: 4px;
+  --nw-space-2: 8px;
+  --nw-space-3: 12px;
+  --nw-space-4: 16px;
+  --nw-space-5: 24px;
+
+  --nw-radius-control: 8px;
+  --nw-radius-panel: 14px;
+  --nw-radius-card: 18px;
+  --nw-shadow-panel: 3px 4px 0 rgba(43, 33, 24, 0.86);
+  --nw-shadow-control: 1px 2px 0 rgba(43, 33, 24, 0.72);
+  --nw-focus: 0 0 0 3px rgba(47, 111, 120, 0.32);
+
+  /* Semantic aliases used by the GUI modules. */
+  --bg: var(--nw-paper);
+  --surface: var(--nw-surface);
+  --surface2: var(--nw-paper-2);
+  --surface-elevated: var(--nw-elev);
+  --border: var(--nw-line-soft);
+  --border-bright: var(--nw-line);
+  --grid: rgba(159, 116, 75, 0.17);
+  --text: var(--nw-ink);
+  --text-dim: var(--nw-muted);
+  --accent: var(--nw-teal);
+  --accent-dim: rgba(47, 111, 120, 0.12);
+  --code-bg: #27221d;
+  --code-text: var(--nw-paper-2);
+
+  --font-body: var(--nw-font-body);
+  --font-mono: var(--nw-font-mono);
+  --font-serif: var(--nw-font-display);
+  --color-bg: var(--nw-paper);
+  --color-surface: var(--nw-surface);
+  --color-border: var(--nw-line-soft);
+  --color-text: var(--nw-ink);
+  --color-text-muted: var(--nw-muted);
+  --color-accent: var(--nw-teal);
+  --color-error: var(--nw-rust);
+  --color-ok: var(--nw-sage);
+  --header-height: var(--nw-header-height);
+  --footer-height: var(--nw-footer-height);
+  font-family: var(--nw-font-body);
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 450;
+  color: var(--nw-ink);
+  background: var(--nw-paper);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--nw-teal);
+  outline-offset: 2px;
+  box-shadow: var(--nw-focus);
+}
+
+::selection {
+  color: var(--nw-ink);
+  background: rgba(216, 170, 85, 0.58);
+}

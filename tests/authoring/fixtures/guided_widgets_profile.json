@@ -1,0 +1,188 @@
+{
+  "app_id": "case-app",
+  "profile_version": { "major": 1, "minor": 0, "patch": 0 },
+  "widget_vocabulary_version": { "major": 1, "minor": 0, "patch": 0 },
+  "document_schema": {
+    "schema_id": "https://numerixweave.invalid/schemas/case-app/case",
+    "version": { "major": 1, "minor": 0, "patch": 0 },
+    "revision": "r1"
+  },
+  "views": [
+    {
+      "id": "guided",
+      "title": "Guided setup",
+      "pages": [
+        {
+          "id": "choose",
+          "title": "Choose",
+          "description": "Name the case and choose a workflow.",
+          "blocks": [
+            {
+              "id": "choose-fields",
+              "title": "Choose",
+              "fields": [
+                { "pointer": "/name", "label": "Simulation name", "exposure": "essential" }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "mesh",
+          "title": "Mesh",
+          "blocks": [
+            {
+              "id": "mesh-fields",
+              "title": "Mesh",
+              "fields": [
+                {
+                  "pointer": "/mesh/file",
+                  "label": "Mesh file",
+                  "exposure": "essential",
+                  "widget": {
+                    "name": "resource-picker",
+                    "major": 1,
+                    "fallback": "optional",
+                    "resourceKind": "mesh",
+                    "operationId": "resource.mesh.inspect"
+                  }
+                },
+                {
+                  "pointer": "/mesh/file",
+                  "label": "Mesh inspection",
+                  "widget": { "name": "resource-inspector", "major": 1, "fallback": "optional" }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "physics",
+          "title": "Physics",
+          "blocks": [
+            {
+              "id": "physics-fields",
+              "title": "Physics",
+              "fields": [
+                {
+                  "pointer": "/physics",
+                  "label": "Physics",
+                  "widget": { "name": "field-group", "major": 1, "fallback": "optional" }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "materials",
+          "title": "Materials",
+          "blocks": [
+            {
+              "id": "materials-fields",
+              "title": "Materials",
+              "fields": [
+                {
+                  "pointer": "/materials",
+                  "label": "Materials",
+                  "widget": {
+                    "name": "collection-card",
+                    "major": 1,
+                    "fallback": "optional",
+                    "itemLabel": "Material",
+                    "itemLabelField": "id",
+                    "featureFields": ["Elastic", "Plastic"]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "regions_bcs",
+          "title": "Regions/BCs",
+          "blocks": [
+            {
+              "id": "regions-fields",
+              "title": "Regions/BCs",
+              "fields": [
+                {
+                  "pointer": "/materials",
+                  "label": "Region assignments",
+                  "widget": {
+                    "name": "assignment-matrix",
+                    "major": 1,
+                    "fallback": "optional",
+                    "assignmentMode": "collection-columns",
+                    "assignmentField": "regions",
+                    "columnIdField": "id",
+                    "rowCatalogMatch": "volume_tags",
+                    "rowValueType": "number",
+                    "rowLabel": "Region",
+                    "columnLabel": "Material"
+                  }
+                },
+                {
+                  "pointer": "/boundary_conditions/dirichlet/0/region",
+                  "label": "Node set",
+                  "widget": {
+                    "name": "resource-reference",
+                    "major": 1,
+                    "fallback": "optional",
+                    "catalogMatch": "node_sets"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "solver",
+          "title": "Solver",
+          "blocks": [
+            {
+              "id": "solver-fields",
+              "title": "Solver",
+              "fields": [
+                {
+                  "pointer": "/solver",
+                  "label": "Solver",
+                  "widget": { "name": "field-group", "major": 1, "fallback": "optional" }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "output_run",
+          "title": "Output/Run",
+          "actions": [
+            { "action_id": "save", "title": "Save" },
+            { "action_id": "validate", "title": "Validate" }
+          ],
+          "blocks": [
+            {
+              "id": "output-fields",
+              "title": "Output/Run",
+              "fields": [
+                {
+                  "pointer": "/output",
+                  "label": "Output",
+                  "widget": { "name": "field-group", "major": 1, "fallback": "optional" }
+                },
+                {
+                  "pointer": "/output",
+                  "label": "Run",
+                  "widget": {
+                    "name": "run-panel",
+                    "major": 1,
+                    "fallback": "optional",
+                    "ephemeral": true
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

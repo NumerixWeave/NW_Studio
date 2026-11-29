@@ -1,0 +1,155 @@
+@import "./theme.css";
+@import "./layout.css";
+@import "./components.css";
+
+/* Application entry, reset, and persistent Tauri chrome. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  overflow: hidden;
+  background-image:
+    radial-gradient(circle at 1px 1px, var(--grid) 1.1px, transparent 1.2px),
+    linear-gradient(135deg, #f4e2bd 0%, var(--nw-paper) 45%, #ead2a7 100%);
+  background-size: 24px 24px, 100% 100%;
+}
+
+#app-shell {
+  display: grid;
+  width: 100dvw;
+  height: 100dvh;
+  grid-template-rows: var(--nw-header-height) minmax(0, 1fr) var(--nw-footer-height);
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--nw-paper);
+}
+
+#app-header {
+  display: flex;
+  grid-row: 1;
+  align-items: center;
+  overflow: hidden;
+}
+
+#header-spacer {
+  flex: 1;
+}
+
+#app-body {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  grid-row: 2;
+  overflow: hidden;
+}
+
+.app-boot-state {
+  display: grid;
+  width: min(440px, calc(100% - 32px));
+  min-height: 180px;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  margin: clamp(48px, 14vh, 130px) auto;
+  padding: 28px;
+  color: var(--nw-ink);
+  background: var(--nw-surface);
+  border: 2px solid var(--nw-ink);
+  border-radius: var(--nw-radius-card);
+  box-shadow: var(--nw-shadow-panel);
+  text-align: center;
+}
+
+.app-boot-state__mark {
+  display: inline-grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  color: var(--nw-paper-2);
+  background: var(--nw-teal);
+  border: 2px solid var(--nw-ink);
+  border-radius: 12px 9px 13px 8px;
+  box-shadow: var(--nw-shadow-control);
+  font: 850 0.78rem/1 var(--nw-font-display);
+  transform: rotate(-1.5deg);
+}
+
+.app-boot-state strong {
+  font: 850 1.05rem/1.25 var(--nw-font-display);
+}
+
+.app-boot-state small {
+  color: var(--nw-muted);
+  font-size: 0.76rem;
+}
+
+#app-footer {
+  display: flex;
+  grid-row: 3;
+  align-items: center;
+}
+
+#footer-status {
+  overflow: hidden;
+  color: var(--nw-muted);
+  font: 650 0.68rem/1 var(--nw-font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#footer-status[data-status="error"] {
+  color: var(--nw-rust);
+}
+
+#footer-status[data-status="running"] {
+  color: var(--nw-teal);
+}
+
+#app-banner {
+  position: fixed;
+  z-index: 100;
+  top: var(--nw-header-height);
+  right: 0;
+  left: 0;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  color: var(--nw-ink);
+  background: var(--nw-elev);
+  border-bottom: 2px solid var(--nw-gold);
+  font: 700 0.76rem/1.35 var(--nw-font-mono);
+}
+
+#app-banner[data-visible="true"] {
+  display: flex;
+}
+
+#app-banner[data-kind="error"] {
+  color: var(--nw-rust);
+  background: #fff2e8;
+  border-color: var(--nw-rust);
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--nw-line);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--nw-muted);
+}

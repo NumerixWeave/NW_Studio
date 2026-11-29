@@ -1,0 +1,53 @@
+{
+  "name": "numerixweave-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/NumerixWeave/NW_Studio",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NumerixWeave/NW_Studio.git"
+  },
+  "packageManager": "pnpm@11.0.9",
+  "scripts": {
+    "dev": "vite",
+    "visual": "vite --host 127.0.0.1",
+    "build": "tsc && vite build",
+    "typecheck": "tsc --noEmit",
+    "ci:studio": "pnpm check:api && pnpm typecheck && pnpm check:source-imports && pnpm test && pnpm build",
+    "ci:research": "pnpm check:api && pnpm check:protocol-sync && pnpm typecheck && pnpm check:source-imports && pnpm test && pnpm build",
+    "build:gate-client": "vite build --config vite.gate.config.ts",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "test": "vitest run",
+    "test:ui": "vitest --ui",
+    "generate:api": "node scripts/generate_api_client.mjs",
+    "check:api": "node scripts/check_generated_client.mjs",
+    "check:protocol-sync": "node scripts/check_protocol_sync.mjs",
+    "check:source-imports": "node scripts/check_source_imports.mjs",
+    "test:provider-onboarding": "vitest run tests/scenarios/provider_onboarding.test.ts",
+    "gate:provider-onboarding": "node scripts/run_provider_onboarding_gate.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2",
+    "@tauri-apps/plugin-opener": "^2",
+    "@tauri-apps/plugin-window-state": "^2",
+    "mermaid": "^11.4.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@vitest/ui": "^2.0.0",
+    "jsdom": "^25.0.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "~5.6.2",
+    "vite": "^6.0.3",
+    "vitest": "^2.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

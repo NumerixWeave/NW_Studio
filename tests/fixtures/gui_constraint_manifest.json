@@ -1,0 +1,447 @@
+{
+  "version": 1,
+  "app": "tifem",
+  "app_status": "live",
+  "repo_sha": "c14d74db8c1265bd0adee8562d520e1878e6107f",
+  "generated_at": "2026-08-10T13:16:03+00:00",
+  "validator_currency": {
+    "ok": true,
+    "checks": [
+      {
+        "validator": "_validate_mcv_thermal_consistency",
+        "model": "SimConfig",
+        "present": true,
+        "tokens_ok": true,
+        "tokens": [
+          "implicit_mcv",
+          "include_dsource_dt",
+          "staggered"
+        ],
+        "ok": true
+      },
+      {
+        "validator": "_validate_density_required_for_dynamics",
+        "model": "SimConfig",
+        "present": true,
+        "tokens_ok": true,
+        "tokens": [
+          "explicit_dynamic",
+          "implicit_dynamic",
+          "no density from any source"
+        ],
+        "ok": true
+      },
+      {
+        "validator": "_validate_cp_required_for_plastic_work",
+        "model": "SimConfig",
+        "present": true,
+        "tokens_ok": true,
+        "tokens": [
+          "Plastic",
+          "GTN",
+          "specific heat"
+        ],
+        "ok": true
+      },
+      {
+        "validator": "_validate_anisotropic_elastic_requires_total_lagrangian",
+        "model": "SimConfig",
+        "present": true,
+        "tokens_ok": true,
+        "tokens": [
+          "total_lagrangian",
+          "anisotropic"
+        ],
+        "ok": true
+      },
+      {
+        "validator": "_validate_explicit_damage_approach",
+        "model": "SimConfig",
+        "present": true,
+        "tokens_ok": true,
+        "tokens": [
+          "explicit",
+          "explicit_dynamic",
+          "phase_field",
+          "pf_viscosity",
+          "pf_viscosity_asb",
+          "coupled"
+        ],
+        "ok": true
+      },
+      {
+        "validator": "_validate_element_dump_scope",
+        "model": "SimConfig",
+        "present": true,
+        "tokens_ok": true,
+        "tokens": [
+          "total_lagrangian",
+          "element_dump",
+          "Plastic"
+        ],
+        "ok": true
+      },
+      {
+        "validator": "_validate_no_monolithic_coupling",
+        "model": "SimConfig",
+        "present": true,
+        "tokens_ok": true,
+        "tokens": [
+          "monolithic"
+        ],
+        "ok": true
+      },
+      {
+        "validator": "_check_yield_scatter_requires_plastic",
+        "model": "MaterialConfig",
+        "present": true,
+        "tokens_ok": true,
+        "tokens": [
+          "yield_scatter_std",
+          "Plastic"
+        ],
+        "ok": true
+      },
+      {
+        "validator": "_check_hyperelastic_exclusive",
+        "model": "MaterialConfig",
+        "present": true,
+        "tokens_ok": true,
+        "tokens": [
+          "HyperElastic",
+          "Plastic"
+        ],
+        "ok": true
+      },
+      {
+        "validator": "_check_eos_requires_plastic",
+        "model": "MaterialConfig",
+        "present": true,
+        "tokens_ok": true,
+        "tokens": [
+          "EOS",
+          "Plastic"
+        ],
+        "ok": true
+      },
+      {
+        "validator": "_check_cohesive_exclusive",
+        "model": "MaterialConfig",
+        "present": true,
+        "tokens_ok": true,
+        "tokens": [
+          "Cohesive",
+          "Elastic",
+          "Plastic",
+          "EOS"
+        ],
+        "ok": true
+      },
+      {
+        "validator": "_reconcile_physical_properties",
+        "model": "MaterialConfig",
+        "present": true,
+        "tokens_ok": true,
+        "tokens": [
+          "Physical",
+          "rho",
+          "cp",
+          "taylor_quinney"
+        ],
+        "ok": true
+      }
+    ]
+  },
+  "rules": [
+    {
+      "id": "explicit_damage_requires_forward_euler_inputs",
+      "severity": "error",
+      "scope": "config",
+      "when": {
+        "physics.damage.solver_approach": "explicit"
+      },
+      "requires": {
+        "physics.mechanics.analysis_type": "explicit_dynamic",
+        "physics.damage.model": "phase_field",
+        "physics.damage.pf_viscosity": {
+          "gt": 0
+        }
+      },
+      "message": "Explicit PFF uses forward-Euler damage mass, so it needs explicit dynamics, a phase_field model, and positive PF viscosity (pf_viscosity > 0).",
+      "field_path": "physics.damage.pf_viscosity",
+      "source_validator": "_validate_explicit_damage_approach",
+      "kind": "requires",
+      "suggested_patch": {
+        "physics.mechanics.analysis_type": "explicit_dynamic",
+        "physics.damage.model": "phase_field"
+      }
+    },
+    {
+      "id": "explicit_coupled_pff_requires_asb_viscosity",
+      "severity": "error",
+      "scope": "config",
+      "when": {
+        "physics.damage.solver_approach": "explicit",
+        "physics.damage.pf_type": "coupled"
+      },
+      "requires": {
+        "physics.damage.pf_viscosity_asb": {
+          "gt": 0
+        }
+      },
+      "message": "Coupled explicit PFF drives a second (ASB/shear) damage field, so it also needs pf_viscosity_asb > 0 for the forward-Euler shear sweep.",
+      "field_path": "physics.damage.pf_viscosity_asb",
+      "source_validator": "_validate_explicit_damage_approach",
+      "kind": "requires"
+    },
+    {
+      "id": "mcv_thermal_forbids_dsource_dt",
+      "severity": "error",
+      "scope": "config",
+      "when": {
+        "solver.thermal.type": "implicit_mcv",
+        "physics.thermal.coupling": "staggered",
+        "solver.thermal.include_dsource_dt": true
+      },
+      "requires": {
+        "solver.thermal.include_dsource_dt": false
+      },
+      "message": "solver.thermal.include_dsource_dt is invalid under implicit_mcv + staggered thermal coupling: the plastic source is piecewise-constant over the thermal sub-step, so tau*ds/dt vanishes. Rejected ONLY on this MCV staggered path \u2014 it stays legal for non-MCV staggered thermal.",
+      "field_path": "solver.thermal.include_dsource_dt",
+      "source_validator": "_validate_mcv_thermal_consistency",
+      "kind": "rejected",
+      "suggested_patch": {
+        "solver.thermal.include_dsource_dt": false
+      }
+    },
+    {
+      "id": "anisotropic_elastic_requires_total_lagrangian",
+      "severity": "error",
+      "scope": "config",
+      "when": {
+        "materials[].Elastic.model": "anisotropic"
+      },
+      "requires": {
+        "physics.mechanics.formulation": "total_lagrangian"
+      },
+      "message": "Elastic.model='anisotropic' is supported only via the total_lagrangian oriented route; the small_strain / updated_lagrangian paths use a different Voigt convention (silent ~2x shear under-count). Use formulation='total_lagrangian'.",
+      "field_path": "physics.mechanics.formulation",
+      "source_validator": "_validate_anisotropic_elastic_requires_total_lagrangian",
+      "kind": "requires",
+      "suggested_patch": {
+        "physics.mechanics.formulation": "total_lagrangian"
+      }
+    },
+    {
+      "id": "element_dump_requires_tl_plastic",
+      "severity": "error",
+      "scope": "config",
+      "when": {
+        "output.element_dump.enabled": true
+      },
+      "requires": {
+        "physics.mechanics.formulation": "total_lagrangian",
+        "materials[].Plastic": {
+          "present": true
+        }
+      },
+      "message": "output.element_dump requires physics.mechanics.formulation='total_lagrangian' and at least one material with a Plastic block (v1 dumps the TL plastic integrators only).",
+      "field_path": "output.element_dump.enabled",
+      "source_validator": "_validate_element_dump_scope",
+      "kind": "requires"
+    },
+    {
+      "id": "yield_scatter_requires_plastic",
+      "severity": "error",
+      "scope": "material",
+      "when": {
+        "yield_scatter_std": {
+          "gt": 0
+        }
+      },
+      "requires": {
+        "Plastic": {
+          "present": true
+        }
+      },
+      "message": "yield_scatter_std > 0 requires a Plastic model (it scales the yield surface).",
+      "field_path": "materials[].Plastic",
+      "source_validator": "_check_yield_scatter_requires_plastic",
+      "kind": "requires"
+    },
+    {
+      "id": "hyperelastic_plastic_exclusive",
+      "severity": "error",
+      "scope": "material",
+      "when": {
+        "HyperElastic": {
+          "present": true
+        }
+      },
+      "requires": {
+        "Plastic": {
+          "present": false
+        }
+      },
+      "message": "HyperElastic and Plastic are mutually exclusive on one material (HyperElastic is a purely elastic nonlinear material).",
+      "field_path": "materials[].Plastic",
+      "source_validator": "_check_hyperelastic_exclusive",
+      "kind": "rejected"
+    },
+    {
+      "id": "eos_requires_plastic",
+      "severity": "error",
+      "scope": "material",
+      "when": {
+        "EOS": {
+          "present": true
+        }
+      },
+      "requires": {
+        "Plastic": {
+          "present": true
+        }
+      },
+      "message": "EOS requires a Plastic model (e.g. JohnsonCook).",
+      "field_path": "materials[].Plastic",
+      "source_validator": "_check_eos_requires_plastic",
+      "kind": "requires"
+    },
+    {
+      "id": "cohesive_excludes_bulk_constitutive",
+      "severity": "error",
+      "scope": "material",
+      "when": {
+        "Cohesive": {
+          "present": true
+        }
+      },
+      "requires": {
+        "Elastic": {
+          "present": false
+        },
+        "Plastic": {
+          "present": false
+        },
+        "EOS": {
+          "present": false
+        }
+      },
+      "message": "Cohesive is a standalone traction-separation material: it cannot be combined with Elastic, Plastic, or EOS on the same material.",
+      "field_path": "materials[].Cohesive",
+      "source_validator": "_check_cohesive_exclusive",
+      "kind": "rejected"
+    },
+    {
+      "id": "physical_block_presence",
+      "severity": "info",
+      "scope": "material",
+      "when": {
+        "Physical": {
+          "present": true
+        }
+      },
+      "requires": {
+        "Physical": {
+          "present": true
+        }
+      },
+      "message": "Physical owns rho/cp/taylor_quinney. Elastic.rho, EOS.rho0, Thermal.specific_heat and Thermal.QT_factor are write-only mirrors (back-fill seeds Physical). Density/cp completeness is enforced at SimConfig submit time, not as a GUI option gate.",
+      "field_path": "materials[].Physical",
+      "source_validator": "_reconcile_physical_properties",
+      "kind": "requires"
+    }
+  ],
+  "disabled_options": [
+    {
+      "path": "physics.mechanics.formulation",
+      "value": "updated_lagrangian",
+      "reason": "not planned yet",
+      "policy": "product_policy",
+      "source": "owner product policy (plan \u00a74.5)",
+      "revisit_when": "a real updated_lagrangian runtime path exists (then re-classify by probe)",
+      "suggested_patch": {
+        "physics.mechanics.formulation": "total_lagrangian"
+      }
+    },
+    {
+      "path": "physics.coupling_mode",
+      "value": "monolithic",
+      "reason": "monolithic coupling is not implemented; use staggered",
+      "policy": "not_implemented",
+      "source": "_validate_no_monolithic_coupling",
+      "suggested_patch": {
+        "physics.coupling_mode": "staggered"
+      }
+    },
+    {
+      "path": "physics.thermal.coupling",
+      "value": "monolithic",
+      "reason": "monolithic thermal coupling is not implemented; use sequential or staggered",
+      "policy": "not_implemented",
+      "source": "_validate_no_monolithic_coupling",
+      "suggested_patch": {
+        "physics.thermal.coupling": "staggered"
+      }
+    },
+    {
+      "path": "physics.damage.coupling",
+      "value": "monolithic",
+      "reason": "monolithic damage coupling is not implemented; use staggered",
+      "policy": "not_implemented",
+      "source": "_validate_no_monolithic_coupling",
+      "suggested_patch": {
+        "physics.damage.coupling": "staggered"
+      }
+    }
+  ],
+  "allowed_options": [
+    {
+      "path": "physics.damage.pf_type",
+      "value": "coupled",
+      "status": "allowed",
+      "corrects_claim": "The retired sim-setup lessons.md flagged pf_type=coupled as a blocked ERROR.",
+      "evidence": [
+        "apps/tifem/src/tifem/Sim_managers/config/schema.py",
+        "examples/fem/demos/12_expdyn_tl_jc_coupled_pff/config.yaml",
+        "examples/fem/demos/21_expanding_shell_coupled/config.yaml"
+      ]
+    },
+    {
+      "path": "solver.damage.phi_solver.type",
+      "value": "hybrid",
+      "status": "allowed",
+      "corrects_claim": "The retired sim-setup lessons.md flagged phi_solver.type=hybrid as not factory-supported.",
+      "evidence": [
+        "apps/tifem/src/tifem/Sim_managers/config/schema.py",
+        "apps/tifem/src/tifem/Sim_managers/factories/solver_factory.py"
+      ]
+    }
+  ],
+  "exposure_levels": [
+    {
+      "path": "physics.mechanics.formulation",
+      "value": "total_lagrangian",
+      "exposure": "primary",
+      "note": "primary/default for most workflows"
+    },
+    {
+      "path": "physics.mechanics.formulation",
+      "value": "small_strain",
+      "exposure": "common",
+      "note": "workflow-backed where demos use it"
+    },
+    {
+      "path": "physics.mechanics.formulation",
+      "value": "updated_lagrangian",
+      "exposure": "disabled",
+      "note": "disabled globally by product policy \u2014 not planned yet"
+    },
+    {
+      "path": "output.element_dump.enabled",
+      "value": "true",
+      "exposure": "advanced",
+      "note": "advanced; show only when TL + a plastic material exists"
+    }
+  ]
+}

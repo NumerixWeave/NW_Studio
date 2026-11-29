@@ -1,0 +1,43 @@
+[package]
+name = "numerixweave-studio"
+version = "0.1.0"
+description = "NumerixWeave Studio desktop client"
+authors = ["Shmuel Osovski <shmuliko@technion.ac.il>"]
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/NumerixWeave/NW_Studio"
+homepage = "https://github.com/NumerixWeave/NW_Studio"
+
+[lib]
+# The `_lib` suffix keeps the lib name distinct from the bin (Windows, cargo#8519).
+name = "numerixweave_studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+# Capability service: token generation, async process management, health checks.
+rand = "0.8"
+tokio = { version = "1", features = ["process", "io-util", "time", "rt", "macros"] }
+# Plain HTTP on 127.0.0.1 only: default features (TLS/openssl) are disabled.
+reqwest = { version = "0.12", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+# SIGTERM for graceful sidecar shutdown (tokio's start_kill is SIGKILL only).
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+# Mock runtime for headless command tests (tests/ipc_smoke.rs).
+tauri = { version = "2", features = ["test"] }
+

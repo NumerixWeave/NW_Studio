@@ -1,0 +1,2048 @@
+{
+  "version": 1,
+  "app": "tifem",
+  "app_status": "live",
+  "repo_sha": "5dc3fd0071e87b08a38bb9cb75a8860830257acc",
+  "generated_at": "2026-07-15T09:56:47+00:00",
+  "workflows": [
+    {
+      "id": "elastic_smoke",
+      "title": "Elastic smoke test",
+      "description": "Quasi-static linear-elastic smoke run \u2014 the fastest end-to-end sanity check.",
+      "ui_status": "primary",
+      "confidence": "medium",
+      "strongest_evidence": "demo_backed",
+      "gate": "",
+      "gate_satisfied": true,
+      "seed_configs": [
+        {
+          "kind": "demo",
+          "path": "examples/fem/demos/00_elastic_smoke/config.yaml",
+          "evidence": "demo_backed"
+        }
+      ],
+      "default_patch": {
+        "physics.mechanics.analysis_type": "quasi_static",
+        "physics.damage.model": "none",
+        "name": "elastic_smoke",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "1.0"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "physics.mechanics.analysis_type",
+          "exposure": "primary",
+          "fixed_value": "quasi_static",
+          "note": "workflow-owned analysis type"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        },
+        {
+          "path": "solver.mechanical.type",
+          "exposure": "advanced",
+          "note": "nonlinear solver"
+        },
+        {
+          "path": "solver.mechanical.linear_solver",
+          "exposure": "advanced",
+          "note": "inner Krylov linear solver"
+        },
+        {
+          "path": "solver.mechanical.preconditioner",
+          "exposure": "advanced",
+          "note": "linear-solve preconditioner (none/diagonal/block_jacobi/\u2026)"
+        },
+        {
+          "path": "solver.mechanical.rtol",
+          "exposure": "advanced",
+          "note": "Newton relative tolerance"
+        },
+        {
+          "path": "solver.mechanical.atol",
+          "exposure": "advanced",
+          "note": "Newton absolute tolerance"
+        },
+        {
+          "path": "solver.mechanical.maxiter",
+          "exposure": "advanced",
+          "note": "max Newton iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_krylov_maxiter",
+          "exposure": "advanced",
+          "note": "max inner Krylov (CG/GMRES) iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_choice",
+          "exposure": "advanced",
+          "note": "inner Krylov tolerance strategy (forcing term \u03b7): constant or Eisenstat-Walker"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_constant",
+          "exposure": "advanced",
+          "note": "inner Krylov relative tolerance \u03b7 (used when strategy=constant)"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_initial",
+          "exposure": "advanced",
+          "note": "inner Krylov initial \u03b7 (Eisenstat-Walker start)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file"
+        ],
+        "primary": [
+          "physics.mechanics.analysis_type",
+          "physics.mechanics.formulation"
+        ],
+        "common": [
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "optimization.ti_type",
+          "solver.mechanical.type",
+          "solver.mechanical.linear_solver",
+          "solver.mechanical.preconditioner",
+          "solver.mechanical.rtol",
+          "solver.mechanical.atol",
+          "solver.mechanical.maxiter",
+          "solver.mechanical.nk_krylov_maxiter",
+          "solver.mechanical.nk_eta_choice",
+          "solver.mechanical.nk_eta_constant",
+          "solver.mechanical.nk_eta_initial"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": []
+      },
+      "notes": []
+    },
+    {
+      "id": "qs_tl_powerlaw_plastic",
+      "title": "Quasi-static power-law plasticity",
+      "description": "Total-Lagrangian quasi-static power-law viscoplastic bar (no damage).",
+      "ui_status": "primary",
+      "confidence": "high",
+      "strongest_evidence": "regression_backed",
+      "gate": "",
+      "gate_satisfied": true,
+      "seed_configs": [
+        {
+          "kind": "demo",
+          "path": "examples/fem/demos/10_qs_tl_powerlaw_plastic/config.yaml",
+          "evidence": "regression_backed"
+        }
+      ],
+      "default_patch": {
+        "physics.mechanics.analysis_type": "quasi_static",
+        "physics.damage.model": "none",
+        "name": "qs_tl_powerlaw_plastic",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "1.0"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "physics.mechanics.analysis_type",
+          "exposure": "primary",
+          "fixed_value": "quasi_static",
+          "note": "workflow-owned analysis type"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "fixed_value": "total_lagrangian",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "materials[].Plastic",
+          "exposure": "primary",
+          "note": "plastic model card (required section)"
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        },
+        {
+          "path": "solver.mechanical.type",
+          "exposure": "advanced",
+          "note": "nonlinear solver"
+        },
+        {
+          "path": "solver.mechanical.linear_solver",
+          "exposure": "advanced",
+          "note": "inner Krylov linear solver"
+        },
+        {
+          "path": "solver.mechanical.preconditioner",
+          "exposure": "advanced",
+          "note": "linear-solve preconditioner (none/diagonal/block_jacobi/\u2026)"
+        },
+        {
+          "path": "solver.mechanical.rtol",
+          "exposure": "advanced",
+          "note": "Newton relative tolerance"
+        },
+        {
+          "path": "solver.mechanical.atol",
+          "exposure": "advanced",
+          "note": "Newton absolute tolerance"
+        },
+        {
+          "path": "solver.mechanical.maxiter",
+          "exposure": "advanced",
+          "note": "max Newton iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_krylov_maxiter",
+          "exposure": "advanced",
+          "note": "max inner Krylov (CG/GMRES) iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_choice",
+          "exposure": "advanced",
+          "note": "inner Krylov tolerance strategy (forcing term \u03b7): constant or Eisenstat-Walker"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_constant",
+          "exposure": "advanced",
+          "note": "inner Krylov relative tolerance \u03b7 (used when strategy=constant)"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_initial",
+          "exposure": "advanced",
+          "note": "inner Krylov initial \u03b7 (Eisenstat-Walker start)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file"
+        ],
+        "primary": [
+          "physics.mechanics.analysis_type",
+          "physics.mechanics.formulation",
+          "materials[].Plastic"
+        ],
+        "common": [
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "optimization.ti_type",
+          "solver.mechanical.type",
+          "solver.mechanical.linear_solver",
+          "solver.mechanical.preconditioner",
+          "solver.mechanical.rtol",
+          "solver.mechanical.atol",
+          "solver.mechanical.maxiter",
+          "solver.mechanical.nk_krylov_maxiter",
+          "solver.mechanical.nk_eta_choice",
+          "solver.mechanical.nk_eta_constant",
+          "solver.mechanical.nk_eta_initial"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": []
+      },
+      "notes": []
+    },
+    {
+      "id": "explicit_dynamic_no_damage",
+      "title": "Explicit dynamic (no damage)",
+      "description": "Explicit central-difference dynamics without damage \u2014 synthetic seed pending a smoke test.",
+      "ui_status": "candidate",
+      "confidence": "low",
+      "strongest_evidence": "strategy_supported",
+      "gate": "smoke",
+      "gate_satisfied": false,
+      "seed_configs": [
+        {
+          "kind": "synthetic",
+          "path": "(synthetic \u2014 no first-class demo)",
+          "evidence": "strategy_supported",
+          "note": "Only variant/probe configs exist in the audit; a first-class smoke run is pending."
+        }
+      ],
+      "default_patch": {
+        "physics.mechanics.analysis_type": "explicit_dynamic",
+        "physics.damage.model": "none",
+        "name": "explicit_dynamic_no_damage",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "auto"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "physics.mechanics.analysis_type",
+          "exposure": "primary",
+          "fixed_value": "explicit_dynamic",
+          "note": "workflow-owned analysis type"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "solver.mechanical.linear_solver",
+          "exposure": "hidden",
+          "note": "not applicable \u2014 explicit central difference assembles no linear system"
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file"
+        ],
+        "primary": [
+          "physics.mechanics.analysis_type",
+          "physics.mechanics.formulation"
+        ],
+        "common": [
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "optimization.ti_type"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": [
+          "solver.mechanical.linear_solver"
+        ]
+      },
+      "notes": [
+        "Promote to primary once a first-class explicit-dynamic smoke test exists (plan \u00a76)."
+      ]
+    },
+    {
+      "id": "pff_spall_history_seeded",
+      "title": "PFF spall (history, seeded)",
+      "description": "Phase-field spall damage via the history approach, seeded from a penny crack.",
+      "ui_status": "primary",
+      "confidence": "medium",
+      "strongest_evidence": "demo_backed",
+      "gate": "",
+      "gate_satisfied": true,
+      "seed_configs": [
+        {
+          "kind": "demo",
+          "path": "examples/fem/demos/14_expdyn_jc_pff_seeded_penny/config.yaml",
+          "evidence": "demo_backed"
+        }
+      ],
+      "default_patch": {
+        "physics.mechanics.analysis_type": "explicit_dynamic",
+        "physics.damage.model": "phase_field",
+        "physics.damage.pf_type": "spall",
+        "physics.damage.solver_approach": "history",
+        "name": "pff_spall_history_seeded",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "auto"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "physics.mechanics.analysis_type",
+          "exposure": "primary",
+          "fixed_value": "explicit_dynamic",
+          "note": "workflow-owned analysis type"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "physics.damage.pf_type",
+          "exposure": "primary",
+          "fixed_value": "spall"
+        },
+        {
+          "path": "physics.damage.solver_approach",
+          "exposure": "primary",
+          "fixed_value": "history"
+        },
+        {
+          "path": "materials[].PF_model",
+          "exposure": "required",
+          "note": "phase-field material card (required)"
+        },
+        {
+          "path": "solver.damage.phi_solver.type",
+          "exposure": "advanced",
+          "note": "phi_solver.type='hybrid' is advanced/experimental \u2014 factory-supported and selectable directly, with NO smoke-demo gate (owner decision, plan \u00a74.3)."
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file",
+          "materials[].PF_model"
+        ],
+        "primary": [
+          "physics.mechanics.analysis_type",
+          "physics.mechanics.formulation",
+          "physics.damage.pf_type",
+          "physics.damage.solver_approach"
+        ],
+        "common": [
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "solver.damage.phi_solver.type",
+          "optimization.ti_type"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": []
+      },
+      "notes": []
+    },
+    {
+      "id": "pff_spall_damage_solver",
+      "title": "PFF spall (damage solver)",
+      "description": "Phase-field spall damage via the constrained damage-solver approach.",
+      "ui_status": "primary",
+      "confidence": "medium",
+      "strongest_evidence": "demo_backed",
+      "gate": "",
+      "gate_satisfied": true,
+      "seed_configs": [
+        {
+          "kind": "demo",
+          "path": "examples/fem/demos/03_notched_bar_pff/config.yaml",
+          "evidence": "demo_backed"
+        }
+      ],
+      "default_patch": {
+        "physics.mechanics.analysis_type": "quasi_static",
+        "physics.damage.model": "phase_field",
+        "physics.damage.pf_type": "spall",
+        "physics.damage.solver_approach": "damage_solver",
+        "name": "pff_spall_damage_solver",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "1.0"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "physics.mechanics.analysis_type",
+          "exposure": "primary",
+          "fixed_value": "quasi_static",
+          "note": "workflow-owned analysis type"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "physics.damage.pf_type",
+          "exposure": "primary",
+          "fixed_value": "spall"
+        },
+        {
+          "path": "physics.damage.solver_approach",
+          "exposure": "primary",
+          "fixed_value": "damage_solver"
+        },
+        {
+          "path": "materials[].PF_model",
+          "exposure": "required",
+          "note": "phase-field material card (required)"
+        },
+        {
+          "path": "solver.damage.phi_solver.type",
+          "exposure": "advanced",
+          "note": "phi_solver.type='hybrid' is advanced/experimental \u2014 factory-supported and selectable directly, with NO smoke-demo gate (owner decision, plan \u00a74.3)."
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        },
+        {
+          "path": "solver.mechanical.type",
+          "exposure": "advanced",
+          "note": "nonlinear solver"
+        },
+        {
+          "path": "solver.mechanical.linear_solver",
+          "exposure": "advanced",
+          "note": "inner Krylov linear solver"
+        },
+        {
+          "path": "solver.mechanical.preconditioner",
+          "exposure": "advanced",
+          "note": "linear-solve preconditioner (none/diagonal/block_jacobi/\u2026)"
+        },
+        {
+          "path": "solver.mechanical.rtol",
+          "exposure": "advanced",
+          "note": "Newton relative tolerance"
+        },
+        {
+          "path": "solver.mechanical.atol",
+          "exposure": "advanced",
+          "note": "Newton absolute tolerance"
+        },
+        {
+          "path": "solver.mechanical.maxiter",
+          "exposure": "advanced",
+          "note": "max Newton iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_krylov_maxiter",
+          "exposure": "advanced",
+          "note": "max inner Krylov (CG/GMRES) iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_choice",
+          "exposure": "advanced",
+          "note": "inner Krylov tolerance strategy (forcing term \u03b7): constant or Eisenstat-Walker"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_constant",
+          "exposure": "advanced",
+          "note": "inner Krylov relative tolerance \u03b7 (used when strategy=constant)"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_initial",
+          "exposure": "advanced",
+          "note": "inner Krylov initial \u03b7 (Eisenstat-Walker start)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file",
+          "materials[].PF_model"
+        ],
+        "primary": [
+          "physics.mechanics.analysis_type",
+          "physics.mechanics.formulation",
+          "physics.damage.pf_type",
+          "physics.damage.solver_approach"
+        ],
+        "common": [
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "solver.damage.phi_solver.type",
+          "optimization.ti_type",
+          "solver.mechanical.type",
+          "solver.mechanical.linear_solver",
+          "solver.mechanical.preconditioner",
+          "solver.mechanical.rtol",
+          "solver.mechanical.atol",
+          "solver.mechanical.maxiter",
+          "solver.mechanical.nk_krylov_maxiter",
+          "solver.mechanical.nk_eta_choice",
+          "solver.mechanical.nk_eta_constant",
+          "solver.mechanical.nk_eta_initial"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": []
+      },
+      "notes": []
+    },
+    {
+      "id": "pff_coupled_damage_solver",
+      "title": "PFF coupled (damage solver)",
+      "description": "Coupled ASB+spall phase-field damage via the damage-solver approach (Demo 12).",
+      "ui_status": "primary",
+      "confidence": "high",
+      "strongest_evidence": "regression_backed",
+      "gate": "",
+      "gate_satisfied": true,
+      "seed_configs": [
+        {
+          "kind": "demo",
+          "path": "examples/fem/demos/12_expdyn_tl_jc_coupled_pff/config.yaml",
+          "evidence": "regression_backed"
+        }
+      ],
+      "default_patch": {
+        "physics.mechanics.analysis_type": "explicit_dynamic",
+        "physics.damage.model": "phase_field",
+        "physics.damage.pf_type": "coupled",
+        "physics.damage.solver_approach": "damage_solver",
+        "name": "pff_coupled_damage_solver",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "auto"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "physics.mechanics.analysis_type",
+          "exposure": "primary",
+          "fixed_value": "explicit_dynamic",
+          "note": "workflow-owned analysis type"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "physics.damage.pf_type",
+          "exposure": "primary",
+          "fixed_value": "coupled"
+        },
+        {
+          "path": "physics.damage.solver_approach",
+          "exposure": "primary",
+          "fixed_value": "damage_solver"
+        },
+        {
+          "path": "physics.damage.pf_coupling",
+          "exposure": "common",
+          "note": "ASB/spall coupling mode"
+        },
+        {
+          "path": "materials[].PF_model",
+          "exposure": "required",
+          "note": "phase-field material card (required)"
+        },
+        {
+          "path": "solver.damage.phi_solver.type",
+          "exposure": "advanced",
+          "note": "phi_solver.type='hybrid' is advanced/experimental \u2014 factory-supported and selectable directly, with NO smoke-demo gate (owner decision, plan \u00a74.3)."
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file",
+          "materials[].PF_model"
+        ],
+        "primary": [
+          "physics.mechanics.analysis_type",
+          "physics.mechanics.formulation",
+          "physics.damage.pf_type",
+          "physics.damage.solver_approach"
+        ],
+        "common": [
+          "physics.damage.pf_coupling",
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "solver.damage.phi_solver.type",
+          "optimization.ti_type"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": []
+      },
+      "notes": [
+        "Coupled damage is UX-complex; the GUI may present it under an advanced section."
+      ]
+    },
+    {
+      "id": "pff_spall_explicit_forward_euler",
+      "title": "PFF spall (explicit forward-Euler)",
+      "description": "Phase-field spall damage integrated with explicit forward-Euler (Demo 20).",
+      "ui_status": "primary",
+      "confidence": "high",
+      "strongest_evidence": "regression_backed",
+      "gate": "",
+      "gate_satisfied": true,
+      "seed_configs": [
+        {
+          "kind": "demo",
+          "path": "examples/fem/demos/20_spall_plate_impact_explicit/config.yaml",
+          "evidence": "regression_backed"
+        }
+      ],
+      "default_patch": {
+        "physics.mechanics.analysis_type": "explicit_dynamic",
+        "physics.damage.model": "phase_field",
+        "physics.damage.pf_type": "spall",
+        "physics.damage.solver_approach": "explicit",
+        "name": "pff_spall_explicit_forward_euler",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "auto"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "physics.mechanics.analysis_type",
+          "exposure": "primary",
+          "fixed_value": "explicit_dynamic",
+          "note": "workflow-owned analysis type"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "physics.damage.pf_type",
+          "exposure": "primary",
+          "fixed_value": "spall"
+        },
+        {
+          "path": "physics.damage.solver_approach",
+          "exposure": "primary",
+          "fixed_value": "explicit"
+        },
+        {
+          "path": "physics.damage.pf_viscosity",
+          "exposure": "required",
+          "note": "forward-Euler damage mass \u2014 must be > 0"
+        },
+        {
+          "path": "materials[].PF_model",
+          "exposure": "required",
+          "note": "phase-field material card (required)"
+        },
+        {
+          "path": "solver.damage",
+          "exposure": "hidden",
+          "note": "not applicable \u2014 explicit forward-Euler ignores the damage solver block"
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file",
+          "physics.damage.pf_viscosity",
+          "materials[].PF_model"
+        ],
+        "primary": [
+          "physics.mechanics.analysis_type",
+          "physics.mechanics.formulation",
+          "physics.damage.pf_type",
+          "physics.damage.solver_approach"
+        ],
+        "common": [
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "optimization.ti_type"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": [
+          "solver.damage"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "id": "pff_coupled_explicit_forward_euler",
+      "title": "PFF coupled (explicit forward-Euler)",
+      "description": "Coupled ASB+spall phase-field damage with explicit forward-Euler (Demo 21 + regression).",
+      "ui_status": "primary",
+      "confidence": "high",
+      "strongest_evidence": "regression_backed",
+      "gate": "",
+      "gate_satisfied": true,
+      "seed_configs": [
+        {
+          "kind": "demo",
+          "path": "examples/fem/demos/21_expanding_shell_coupled/config.yaml",
+          "evidence": "regression_backed"
+        }
+      ],
+      "default_patch": {
+        "physics.mechanics.analysis_type": "explicit_dynamic",
+        "physics.damage.model": "phase_field",
+        "physics.damage.pf_type": "coupled",
+        "physics.damage.solver_approach": "explicit",
+        "name": "pff_coupled_explicit_forward_euler",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "auto"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "physics.mechanics.analysis_type",
+          "exposure": "primary",
+          "fixed_value": "explicit_dynamic",
+          "note": "workflow-owned analysis type"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "physics.damage.pf_type",
+          "exposure": "primary",
+          "fixed_value": "coupled"
+        },
+        {
+          "path": "physics.damage.solver_approach",
+          "exposure": "primary",
+          "fixed_value": "explicit"
+        },
+        {
+          "path": "physics.damage.pf_viscosity",
+          "exposure": "required",
+          "note": "forward-Euler damage mass \u2014 must be > 0"
+        },
+        {
+          "path": "physics.damage.pf_viscosity_asb",
+          "exposure": "required",
+          "note": "ASB forward-Euler shear-damage mass \u2014 must be > 0 for coupled explicit"
+        },
+        {
+          "path": "physics.damage.pf_coupling",
+          "exposure": "common",
+          "note": "ASB/spall coupling mode"
+        },
+        {
+          "path": "materials[].PF_model.params.asb",
+          "exposure": "required",
+          "note": "required material card section"
+        },
+        {
+          "path": "materials[].PF_model.params.spall",
+          "exposure": "required",
+          "note": "required material card section"
+        },
+        {
+          "path": "solver.damage",
+          "exposure": "hidden",
+          "note": "not applicable \u2014 explicit forward-Euler ignores the damage solver block"
+        },
+        {
+          "path": "solver.mechanical.linear_solver",
+          "exposure": "hidden",
+          "note": "irrelevant for explicit central difference"
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file",
+          "physics.damage.pf_viscosity",
+          "physics.damage.pf_viscosity_asb",
+          "materials[].PF_model.params.asb",
+          "materials[].PF_model.params.spall"
+        ],
+        "primary": [
+          "physics.mechanics.analysis_type",
+          "physics.mechanics.formulation",
+          "physics.damage.pf_type",
+          "physics.damage.solver_approach"
+        ],
+        "common": [
+          "physics.damage.pf_coupling",
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "optimization.ti_type"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": [
+          "solver.damage",
+          "solver.mechanical.linear_solver"
+        ]
+      },
+      "notes": []
+    },
+    {
+      "id": "gtn_explicit",
+      "title": "GTN ductile damage (explicit dynamic)",
+      "description": "Gurson-Tvergaard-Needleman porous-plastic damage under explicit dynamics.",
+      "ui_status": "candidate",
+      "confidence": "medium",
+      "strongest_evidence": "demo_backed",
+      "gate": "",
+      "gate_satisfied": true,
+      "seed_configs": [
+        {
+          "kind": "demo",
+          "path": "examples/fem/demos/04_gtn_round_bar/config.yaml",
+          "evidence": "demo_backed"
+        }
+      ],
+      "default_patch": {
+        "physics.mechanics.analysis_type": "explicit_dynamic",
+        "physics.damage.model": "gtn",
+        "name": "gtn_explicit",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "auto"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "physics.mechanics.analysis_type",
+          "exposure": "primary",
+          "fixed_value": "explicit_dynamic",
+          "note": "workflow-owned analysis type"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "fixed_value": "total_lagrangian",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "materials[].GTN",
+          "exposure": "primary",
+          "note": "GTN model card (required section)"
+        },
+        {
+          "path": "materials[].Plastic",
+          "exposure": "primary",
+          "note": "matrix plasticity card"
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file"
+        ],
+        "primary": [
+          "physics.mechanics.analysis_type",
+          "physics.mechanics.formulation",
+          "materials[].GTN",
+          "materials[].Plastic"
+        ],
+        "common": [
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "optimization.ti_type"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": []
+      },
+      "notes": [
+        "Owner: candidate until a standing GTN regression contract lands."
+      ]
+    },
+    {
+      "id": "gtn_quasi_static",
+      "title": "GTN ductile damage (quasi-static)",
+      "description": "Gurson-Tvergaard-Needleman porous-plastic damage under quasi-static loading.",
+      "ui_status": "candidate",
+      "confidence": "medium",
+      "strongest_evidence": "demo_backed",
+      "gate": "",
+      "gate_satisfied": true,
+      "seed_configs": [
+        {
+          "kind": "demo",
+          "path": "examples/fem/demos/04b_gtn_round_bar_quasistatic/config.yaml",
+          "evidence": "demo_backed"
+        }
+      ],
+      "default_patch": {
+        "physics.mechanics.analysis_type": "quasi_static",
+        "physics.damage.model": "gtn",
+        "name": "gtn_quasi_static",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "1.0"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "physics.mechanics.analysis_type",
+          "exposure": "primary",
+          "fixed_value": "quasi_static",
+          "note": "workflow-owned analysis type"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "fixed_value": "total_lagrangian",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "materials[].GTN",
+          "exposure": "primary",
+          "note": "GTN model card (required section)"
+        },
+        {
+          "path": "materials[].Plastic",
+          "exposure": "primary",
+          "note": "matrix plasticity card"
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        },
+        {
+          "path": "solver.mechanical.type",
+          "exposure": "advanced",
+          "note": "nonlinear solver"
+        },
+        {
+          "path": "solver.mechanical.linear_solver",
+          "exposure": "advanced",
+          "note": "inner Krylov linear solver"
+        },
+        {
+          "path": "solver.mechanical.preconditioner",
+          "exposure": "advanced",
+          "note": "linear-solve preconditioner (none/diagonal/block_jacobi/\u2026)"
+        },
+        {
+          "path": "solver.mechanical.rtol",
+          "exposure": "advanced",
+          "note": "Newton relative tolerance"
+        },
+        {
+          "path": "solver.mechanical.atol",
+          "exposure": "advanced",
+          "note": "Newton absolute tolerance"
+        },
+        {
+          "path": "solver.mechanical.maxiter",
+          "exposure": "advanced",
+          "note": "max Newton iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_krylov_maxiter",
+          "exposure": "advanced",
+          "note": "max inner Krylov (CG/GMRES) iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_choice",
+          "exposure": "advanced",
+          "note": "inner Krylov tolerance strategy (forcing term \u03b7): constant or Eisenstat-Walker"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_constant",
+          "exposure": "advanced",
+          "note": "inner Krylov relative tolerance \u03b7 (used when strategy=constant)"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_initial",
+          "exposure": "advanced",
+          "note": "inner Krylov initial \u03b7 (Eisenstat-Walker start)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file"
+        ],
+        "primary": [
+          "physics.mechanics.analysis_type",
+          "physics.mechanics.formulation",
+          "materials[].GTN",
+          "materials[].Plastic"
+        ],
+        "common": [
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "optimization.ti_type",
+          "solver.mechanical.type",
+          "solver.mechanical.linear_solver",
+          "solver.mechanical.preconditioner",
+          "solver.mechanical.rtol",
+          "solver.mechanical.atol",
+          "solver.mechanical.maxiter",
+          "solver.mechanical.nk_krylov_maxiter",
+          "solver.mechanical.nk_eta_choice",
+          "solver.mechanical.nk_eta_constant",
+          "solver.mechanical.nk_eta_initial"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": []
+      },
+      "notes": [
+        "Owner: advanced candidate \u2014 needs smoke evidence before promotion (plan \u00a76)."
+      ]
+    },
+    {
+      "id": "thermal_fourier",
+      "title": "Thermal (Fourier heat conduction)",
+      "description": "Standard Fourier heat conduction coupled to the mechanical solve (staggered).",
+      "ui_status": "candidate",
+      "confidence": "low",
+      "strongest_evidence": "strategy_supported",
+      "gate": "demo",
+      "gate_satisfied": false,
+      "seed_configs": [
+        {
+          "kind": "synthetic",
+          "path": "(thermal short-circuit strategy \u2014 no combo in the audit matrix)",
+          "evidence": "strategy_supported",
+          "note": "The audit treats thermal as a strategy short-circuit, not a scored combo."
+        }
+      ],
+      "default_patch": {
+        "physics.thermal.enabled": "true",
+        "solver.thermal.type": "implicit",
+        "name": "thermal_fourier",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "1.0"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "solver.thermal.type",
+          "exposure": "primary",
+          "fixed_value": "implicit"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "physics.thermal.coupling",
+          "exposure": "common",
+          "note": "thermal coupling mode"
+        },
+        {
+          "path": "materials[].Thermal",
+          "exposure": "required",
+          "note": "thermal material card"
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        },
+        {
+          "path": "solver.mechanical.type",
+          "exposure": "advanced",
+          "note": "nonlinear solver"
+        },
+        {
+          "path": "solver.mechanical.linear_solver",
+          "exposure": "advanced",
+          "note": "inner Krylov linear solver"
+        },
+        {
+          "path": "solver.mechanical.preconditioner",
+          "exposure": "advanced",
+          "note": "linear-solve preconditioner (none/diagonal/block_jacobi/\u2026)"
+        },
+        {
+          "path": "solver.mechanical.rtol",
+          "exposure": "advanced",
+          "note": "Newton relative tolerance"
+        },
+        {
+          "path": "solver.mechanical.atol",
+          "exposure": "advanced",
+          "note": "Newton absolute tolerance"
+        },
+        {
+          "path": "solver.mechanical.maxiter",
+          "exposure": "advanced",
+          "note": "max Newton iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_krylov_maxiter",
+          "exposure": "advanced",
+          "note": "max inner Krylov (CG/GMRES) iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_choice",
+          "exposure": "advanced",
+          "note": "inner Krylov tolerance strategy (forcing term \u03b7): constant or Eisenstat-Walker"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_constant",
+          "exposure": "advanced",
+          "note": "inner Krylov relative tolerance \u03b7 (used when strategy=constant)"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_initial",
+          "exposure": "advanced",
+          "note": "inner Krylov initial \u03b7 (Eisenstat-Walker start)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file",
+          "materials[].Thermal"
+        ],
+        "primary": [
+          "solver.thermal.type",
+          "physics.mechanics.formulation"
+        ],
+        "common": [
+          "physics.thermal.coupling",
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "optimization.ti_type",
+          "solver.mechanical.type",
+          "solver.mechanical.linear_solver",
+          "solver.mechanical.preconditioner",
+          "solver.mechanical.rtol",
+          "solver.mechanical.atol",
+          "solver.mechanical.maxiter",
+          "solver.mechanical.nk_krylov_maxiter",
+          "solver.mechanical.nk_eta_choice",
+          "solver.mechanical.nk_eta_constant",
+          "solver.mechanical.nk_eta_initial"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": []
+      },
+      "notes": [
+        "Promote to primary once a current thermal demo is confirmed to validate (plan \u00a76)."
+      ]
+    },
+    {
+      "id": "thermal_mcv",
+      "title": "Thermal (Maxwell-Cattaneo-Vernotte)",
+      "description": "Finite-speed MCV heat transport (hyperbolic) \u2014 normal picker, numerics experimental.",
+      "ui_status": "candidate",
+      "confidence": "low",
+      "strongest_evidence": "factory_constructible",
+      "gate": "",
+      "gate_satisfied": true,
+      "seed_configs": [
+        {
+          "kind": "synthetic",
+          "path": "(schema/factory-backed; per-material tau_relaxation required)",
+          "evidence": "factory_constructible",
+          "note": "Schema + factory support the implicit_mcv solver; numerics not yet smoke-backed."
+        }
+      ],
+      "default_patch": {
+        "physics.thermal.enabled": "true",
+        "solver.thermal.type": "implicit_mcv",
+        "physics.thermal.coupling": "staggered",
+        "name": "thermal_mcv",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "1.0"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "solver.thermal.type",
+          "exposure": "primary",
+          "fixed_value": "implicit_mcv"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "physics.thermal.coupling",
+          "exposure": "common",
+          "fixed_value": "staggered"
+        },
+        {
+          "path": "materials[].Thermal.tau_relaxation",
+          "exposure": "required",
+          "note": "MCV relaxation time \u2014 required on every Thermal material block"
+        },
+        {
+          "path": "materials[].Thermal",
+          "exposure": "required",
+          "note": "thermal material card"
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        },
+        {
+          "path": "solver.mechanical.type",
+          "exposure": "advanced",
+          "note": "nonlinear solver"
+        },
+        {
+          "path": "solver.mechanical.linear_solver",
+          "exposure": "advanced",
+          "note": "inner Krylov linear solver"
+        },
+        {
+          "path": "solver.mechanical.preconditioner",
+          "exposure": "advanced",
+          "note": "linear-solve preconditioner (none/diagonal/block_jacobi/\u2026)"
+        },
+        {
+          "path": "solver.mechanical.rtol",
+          "exposure": "advanced",
+          "note": "Newton relative tolerance"
+        },
+        {
+          "path": "solver.mechanical.atol",
+          "exposure": "advanced",
+          "note": "Newton absolute tolerance"
+        },
+        {
+          "path": "solver.mechanical.maxiter",
+          "exposure": "advanced",
+          "note": "max Newton iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_krylov_maxiter",
+          "exposure": "advanced",
+          "note": "max inner Krylov (CG/GMRES) iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_choice",
+          "exposure": "advanced",
+          "note": "inner Krylov tolerance strategy (forcing term \u03b7): constant or Eisenstat-Walker"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_constant",
+          "exposure": "advanced",
+          "note": "inner Krylov relative tolerance \u03b7 (used when strategy=constant)"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_initial",
+          "exposure": "advanced",
+          "note": "inner Krylov initial \u03b7 (Eisenstat-Walker start)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file",
+          "materials[].Thermal.tau_relaxation",
+          "materials[].Thermal"
+        ],
+        "primary": [
+          "solver.thermal.type",
+          "physics.mechanics.formulation"
+        ],
+        "common": [
+          "physics.thermal.coupling",
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "optimization.ti_type",
+          "solver.mechanical.type",
+          "solver.mechanical.linear_solver",
+          "solver.mechanical.preconditioner",
+          "solver.mechanical.rtol",
+          "solver.mechanical.atol",
+          "solver.mechanical.maxiter",
+          "solver.mechanical.nk_krylov_maxiter",
+          "solver.mechanical.nk_eta_choice",
+          "solver.mechanical.nk_eta_constant",
+          "solver.mechanical.nk_eta_initial"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": []
+      },
+      "notes": [
+        "Owner decision: MCV stays a NORMAL picker (no smoke-demo gate); its numerics are labelled experimental until a smoke test backs them (plan \u00a74.4, \u00a76)."
+      ]
+    },
+    {
+      "id": "cohesive_interface",
+      "title": "Cohesive interface (traction-separation)",
+      "description": "Standalone cohesive traction-separation interface material.",
+      "ui_status": "candidate",
+      "confidence": "low",
+      "strongest_evidence": "schema_valid",
+      "gate": "demo",
+      "gate_satisfied": false,
+      "seed_configs": [
+        {
+          "kind": "synthetic",
+          "path": "(source-backed: Cohesive schema block + _check_cohesive_exclusive validator)",
+          "evidence": "schema_valid",
+          "note": "Cohesive is schema/source-backed but has no first-class demo yet."
+        }
+      ],
+      "default_patch": {
+        "physics.mechanics.analysis_type": "quasi_static",
+        "name": "cohesive_interface",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "1.0"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "physics.mechanics.analysis_type",
+          "exposure": "primary",
+          "fixed_value": "quasi_static",
+          "note": "workflow-owned analysis type"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "materials[].Cohesive",
+          "exposure": "primary",
+          "note": "cohesive traction-separation card (exclusive with Elastic/Plastic/EOS)"
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        },
+        {
+          "path": "solver.mechanical.type",
+          "exposure": "advanced",
+          "note": "nonlinear solver"
+        },
+        {
+          "path": "solver.mechanical.linear_solver",
+          "exposure": "advanced",
+          "note": "inner Krylov linear solver"
+        },
+        {
+          "path": "solver.mechanical.preconditioner",
+          "exposure": "advanced",
+          "note": "linear-solve preconditioner (none/diagonal/block_jacobi/\u2026)"
+        },
+        {
+          "path": "solver.mechanical.rtol",
+          "exposure": "advanced",
+          "note": "Newton relative tolerance"
+        },
+        {
+          "path": "solver.mechanical.atol",
+          "exposure": "advanced",
+          "note": "Newton absolute tolerance"
+        },
+        {
+          "path": "solver.mechanical.maxiter",
+          "exposure": "advanced",
+          "note": "max Newton iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_krylov_maxiter",
+          "exposure": "advanced",
+          "note": "max inner Krylov (CG/GMRES) iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_choice",
+          "exposure": "advanced",
+          "note": "inner Krylov tolerance strategy (forcing term \u03b7): constant or Eisenstat-Walker"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_constant",
+          "exposure": "advanced",
+          "note": "inner Krylov relative tolerance \u03b7 (used when strategy=constant)"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_initial",
+          "exposure": "advanced",
+          "note": "inner Krylov initial \u03b7 (Eisenstat-Walker start)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file"
+        ],
+        "primary": [
+          "physics.mechanics.analysis_type",
+          "physics.mechanics.formulation",
+          "materials[].Cohesive"
+        ],
+        "common": [
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "optimization.ti_type",
+          "solver.mechanical.type",
+          "solver.mechanical.linear_solver",
+          "solver.mechanical.preconditioner",
+          "solver.mechanical.rtol",
+          "solver.mechanical.atol",
+          "solver.mechanical.maxiter",
+          "solver.mechanical.nk_krylov_maxiter",
+          "solver.mechanical.nk_eta_choice",
+          "solver.mechanical.nk_eta_constant",
+          "solver.mechanical.nk_eta_initial"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": []
+      },
+      "notes": [
+        "Owner decision: candidate until a first-class cohesive demo lands (Phase 7 / P7-3) \u2014 gated on that demo (plan \u00a76)."
+      ]
+    },
+    {
+      "id": "anisotropic_orientation",
+      "title": "Anisotropic material orientation",
+      "description": "Oriented anisotropic elasticity (layered ply / fibre HGO) \u2014 demos 22/23.",
+      "ui_status": "primary",
+      "confidence": "medium",
+      "strongest_evidence": "demo_backed",
+      "gate": "",
+      "gate_satisfied": true,
+      "seed_configs": [
+        {
+          "kind": "demo",
+          "path": "examples/fem/demos/22_layered_ply_orientation/config.yaml",
+          "evidence": "demo_backed"
+        },
+        {
+          "kind": "demo",
+          "path": "examples/fem/demos/23_oriented_fibre_hgo/config.yaml",
+          "evidence": "demo_backed"
+        }
+      ],
+      "default_patch": {
+        "physics.mechanics.analysis_type": "quasi_static",
+        "physics.damage.model": "none",
+        "physics.mechanics.formulation": "total_lagrangian",
+        "materials[].Elastic.model": "anisotropic",
+        "name": "anisotropic_orientation",
+        "solver.time.total": "1.0",
+        "solver.time.dt": "1.0"
+      },
+      "knobs": [
+        {
+          "path": "mesh.file",
+          "exposure": "required",
+          "note": "mesh path \u2014 required before the YAML validates"
+        },
+        {
+          "path": "physics.mechanics.analysis_type",
+          "exposure": "primary",
+          "fixed_value": "quasi_static",
+          "note": "workflow-owned analysis type"
+        },
+        {
+          "path": "physics.mechanics.formulation",
+          "exposure": "primary",
+          "fixed_value": "total_lagrangian",
+          "note": "formulation exposure sourced from the P3-1 constraint manifest (primary)"
+        },
+        {
+          "path": "materials[].Elastic.model",
+          "exposure": "primary",
+          "fixed_value": "anisotropic",
+          "note": "anisotropic Elastic is restricted to total_lagrangian (manifest rule)"
+        },
+        {
+          "path": "materials[].orientation",
+          "exposure": "required",
+          "note": "per-material orientation (required section)"
+        },
+        {
+          "path": "optimization.ti_type",
+          "exposure": "advanced",
+          "note": "Taichi arch/precision \u2014 safe default"
+        },
+        {
+          "path": "debug.*",
+          "exposure": "expert",
+          "note": "diagnostic dumps \u2014 expert editor only"
+        },
+        {
+          "path": "solver.time.total",
+          "exposure": "common",
+          "note": "total simulation / pseudo-time"
+        },
+        {
+          "path": "solver.time.dt",
+          "exposure": "common",
+          "note": "time step, or 'auto' for CFL"
+        },
+        {
+          "path": "solver.time.n_steps",
+          "exposure": "common",
+          "note": "number of steps (overrides dt)"
+        },
+        {
+          "path": "solver.mechanical.type",
+          "exposure": "advanced",
+          "note": "nonlinear solver"
+        },
+        {
+          "path": "solver.mechanical.linear_solver",
+          "exposure": "advanced",
+          "note": "inner Krylov linear solver"
+        },
+        {
+          "path": "solver.mechanical.preconditioner",
+          "exposure": "advanced",
+          "note": "linear-solve preconditioner (none/diagonal/block_jacobi/\u2026)"
+        },
+        {
+          "path": "solver.mechanical.rtol",
+          "exposure": "advanced",
+          "note": "Newton relative tolerance"
+        },
+        {
+          "path": "solver.mechanical.atol",
+          "exposure": "advanced",
+          "note": "Newton absolute tolerance"
+        },
+        {
+          "path": "solver.mechanical.maxiter",
+          "exposure": "advanced",
+          "note": "max Newton iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_krylov_maxiter",
+          "exposure": "advanced",
+          "note": "max inner Krylov (CG/GMRES) iterations"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_choice",
+          "exposure": "advanced",
+          "note": "inner Krylov tolerance strategy (forcing term \u03b7): constant or Eisenstat-Walker"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_constant",
+          "exposure": "advanced",
+          "note": "inner Krylov relative tolerance \u03b7 (used when strategy=constant)"
+        },
+        {
+          "path": "solver.mechanical.nk_eta_initial",
+          "exposure": "advanced",
+          "note": "inner Krylov initial \u03b7 (Eisenstat-Walker start)"
+        }
+      ],
+      "exposure": {
+        "required": [
+          "mesh.file",
+          "materials[].orientation"
+        ],
+        "primary": [
+          "physics.mechanics.analysis_type",
+          "physics.mechanics.formulation",
+          "materials[].Elastic.model"
+        ],
+        "common": [
+          "solver.time.total",
+          "solver.time.dt",
+          "solver.time.n_steps"
+        ],
+        "advanced": [
+          "optimization.ti_type",
+          "solver.mechanical.type",
+          "solver.mechanical.linear_solver",
+          "solver.mechanical.preconditioner",
+          "solver.mechanical.rtol",
+          "solver.mechanical.atol",
+          "solver.mechanical.maxiter",
+          "solver.mechanical.nk_krylov_maxiter",
+          "solver.mechanical.nk_eta_choice",
+          "solver.mechanical.nk_eta_constant",
+          "solver.mechanical.nk_eta_initial"
+        ],
+        "expert": [
+          "debug.*"
+        ],
+        "hidden": []
+      },
+      "notes": [
+        "Demos 22/23; the GUI may collapse the orientation card under an advanced section."
+      ]
+    },
+    {
+      "id": "expert_yaml",
+      "title": "Expert YAML editor",
+      "description": "Raw config editing with no workflow scaffolding \u2014 always available fallback.",
+      "ui_status": "fallback",
+      "confidence": "none",
+      "strongest_evidence": null,
+      "gate": "",
+      "gate_satisfied": true,
+      "seed_configs": [],
+      "default_patch": {},
+      "knobs": [],
+      "exposure": {
+        "required": [],
+        "primary": [],
+        "common": [],
+        "advanced": [],
+        "expert": [],
+        "hidden": []
+      },
+      "notes": [
+        "Always available (plan \u00a76): the full schema, validated on submit, with no curation."
+      ]
+    }
+  ]
+}
