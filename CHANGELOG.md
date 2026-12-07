@@ -16,7 +16,8 @@ Every release, in this order:
    `libs/nw-capabilities/src/nw_capabilities/openapi-v1.json` to
    `protocol/openapi-v1.json` and run `pnpm generate:api`.
 4. Add the entry below.
-5. `pnpm install --frozen-lockfile`, `pnpm ci:studio`,
+5. `pnpm install --frozen-lockfile`, `pnpm gate:provider-onboarding`,
+   `pnpm ci:studio`,
    `cargo test --manifest-path src-tauri/Cargo.toml`.
 
 ## 0.1.0 - public beta

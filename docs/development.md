@@ -7,7 +7,7 @@ application source.
 
 ## Prerequisites
 
-- Rust >= 1.77 (2021 edition)
+- Rust >= 1.88 (2021 edition)
 - Node.js >= 22.13 (required by pnpm 11)
 - pnpm 11.0.9, pinned by `packageManager` in `package.json`
   (`corepack enable` selects it automatically)
@@ -25,6 +25,7 @@ From this repository root:
 ```bash
 pnpm install
 pnpm generate:api
+pnpm gate:provider-onboarding
 pnpm ci:studio
 export NUMERIXWEAVE_OPENAPI="$(cd ../NumerixWeave && pwd)/libs/nw-capabilities/src/nw_capabilities/openapi-v1.json"
 pnpm ci:research
@@ -80,7 +81,7 @@ NUMERIXWEAVE_PACKAGED_WORKSPACE="$(cd ../NumerixWeave && pwd)" \
 ## Select a NumerixWeave workspace Python
 
 1. Install NumerixWeave in its own clone (`uv sync --all-packages`).
-2. Launch Studio and choose that workspace / its `.venv` Python when prompted.
+2. Launch Studio and choose the NumerixWeave checkout folder when prompted.
 3. Studio probes and then spawns the **installed** module:
 
    ```bash

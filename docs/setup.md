@@ -16,6 +16,7 @@ git clone https://github.com/NumerixWeave/NW_Studio.git
 cd NW_Studio
 pnpm install
 export NUMERIXWEAVE_OPENAPI="$(cd ../NumerixWeave && pwd)/libs/nw-capabilities/src/nw_capabilities/openapi-v1.json"
+pnpm gate:provider-onboarding
 pnpm ci:research
 cargo test --manifest-path src-tauri/Cargo.toml
 pnpm tauri dev
@@ -25,8 +26,19 @@ pnpm tauri dev
 `pnpm ci:research` fails closed when it is absent and checks both the generated
 client and byte-for-byte protocol synchronization before tests and the build.
 
-Choose the NumerixWeave checkout or its `.venv` in Studio. The Rust shell
-verifies that Python and launches `python -m nw_capabilities serve` with an
+In the workspace picker, choose the NumerixWeave checkout folder. Studio
+looks for a `pyproject.toml` containing `[tool.uv.workspace]` in that folder
+or up to eight directories above it. It saves the workspace and uses
+`.venv/bin/python` under the manifest’s directory.
+
+For a standalone environment on macOS or Linux, set `NUMERIXWEAVE_VENV` to
+the environment directory before launching Studio from the same shell. Studio
+checks `$NUMERIXWEAVE_VENV/bin/python` first, so this route works without a
+workspace manifest or saved configuration. Both pickers and the environment
+variable use the Unix interpreter layout. The standard Windows
+`Scripts/python.exe` layout is unsupported.
+
+The Rust shell verifies that Python and launches `python -m nw_capabilities serve` with an
 ephemeral loopback port and token. Until the service reports ready, the window
 shows the workspace setup prompts instead of the editor.
 
@@ -50,8 +62,9 @@ directory.
 
 ## Troubleshooting
 
-- **Python unavailable:** reselect the NumerixWeave checkout containing
-  `.venv`, or its Python executable.
+- **Python unavailable:** save the workspace with the workspace picker first.
+  Then use the Python picker to choose the folder containing `.venv/bin/python`.
+  That folder must also be within eight levels of the uv workspace manifest.
 - **Provider missing:** in NumerixWeave run `uv sync --all-packages --extra
   server`, then confirm `probe --json` lists all three apps.
 - **Provider import failure:** the failed provider is isolated in discovery;
