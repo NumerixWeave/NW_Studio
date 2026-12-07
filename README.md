@@ -16,7 +16,7 @@ first-party use; see [`docs/known-limitations.md`](docs/known-limitations.md).
 
 ## Prerequisites
 
-- [Rust](https://rustup.rs/) >= 1.77 (2021 edition)
+- [Rust](https://rustup.rs/) >= 1.88 (2021 edition)
 - [Node.js](https://nodejs.org/) >= 22.13 (required by pnpm 11)
 - [pnpm](https://pnpm.io/) 11.0.9, pinned by `packageManager` in `package.json`
 - A NumerixWeave checkout whose Python has `nw-capabilities[server]` and the
@@ -48,6 +48,7 @@ Python, the compatibility rule, and troubleshooting.
 ```bash
 pnpm install
 pnpm generate:api
+pnpm gate:provider-onboarding
 pnpm ci:studio
 cargo test --manifest-path src-tauri/Cargo.toml
 cargo build --manifest-path src-tauri/Cargo.toml
