@@ -1,5 +1,7 @@
 # NumerixWeave Studio
 
+<img src="docs/assets/nw-studio.webp" alt="NumerixWeave Studio logo" width="200" align="right">
+
 Tauri 2 + Vite + TypeScript desktop client for
 [NumerixWeave](https://github.com/NumerixWeave/NumerixWeave).
 
@@ -19,17 +21,44 @@ first-party use; see [`docs/known-limitations.md`](docs/known-limitations.md).
 - [Rust](https://rustup.rs/) >= 1.88 (2021 edition)
 - [Node.js](https://nodejs.org/) >= 22.13 (required by pnpm 11)
 - [pnpm](https://pnpm.io/) 11.0.9, pinned by `packageManager` in `package.json`
-- A NumerixWeave checkout whose Python has `nw-capabilities[server]` and the
-  capability providers installed (`uv sync --all-packages --extra server` in
-  that checkout)
+- A Python 3.12 environment with `nw-capabilities[server]` and the capability
+  providers: from PyPI (below), or a NumerixWeave checkout after
+  `uv sync --all-packages --extra server` (`--extra server` selects the `server`
+  extra of `nw-capabilities`, since the workspace root has none of its own)
 - On Linux, the Tauri system libraries (WebKitGTK 4.1, GTK 3, and the others
   listed in `.github/workflows/ci.yml`)
 
-## Install from source
+## Install NumerixWeave from PyPI
+
+Studio needs a Python 3.12 environment with the capability service and the
+providers. The simplest is a standalone environment from PyPI (macOS arm64,
+Linux x86_64 or aarch64):
+
+```bash
+python3.12 -m venv ~/nw-env
+~/nw-env/bin/pip install "numerixweave-engine[all]" "nw-capabilities[server]"
+~/nw-env/bin/python -m nw_capabilities probe --json   # "classification": "ready"
+export NUMERIXWEAVE_VENV=~/nw-env
+```
+
+Then build and launch Studio from the same shell:
+
+```bash
+git clone https://github.com/NumerixWeave/NW_Studio.git
+cd NW_Studio
+pnpm install
+pnpm tauri dev
+```
+
+To work on NumerixWeave itself, use a checkout instead (below).
+
+## Install from a NumerixWeave checkout
 
 ```bash
 git clone https://github.com/NumerixWeave/NumerixWeave.git
 cd NumerixWeave
+# --extra server installs the server extra of nw-capabilities (FastAPI, uvicorn);
+# the workspace requires Python 3.12, which uv selects or downloads.
 uv sync --all-packages --extra server
 uv run python -m nw_capabilities probe --json
 
@@ -40,6 +69,8 @@ pnpm install
 pnpm tauri dev
 ```
 
+The capability service that Studio talks to is described on the
+[NumerixWeave documentation site](https://numerixweave.github.io/NumerixWeave/capabilities/studio-setup/).
 [`docs/setup.md`](docs/setup.md) covers the first run, choosing the workspace
 Python, the compatibility rule, and troubleshooting.
 
