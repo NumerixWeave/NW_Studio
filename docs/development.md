@@ -12,8 +12,8 @@ application source.
 - pnpm 11.0.9, pinned by `packageManager` in `package.json`
   (`corepack enable` selects it automatically)
 - A NumerixWeave **workspace Python** that already has `nw-capabilities[server]`
-  and at least one capability provider installed (`uv sync --all-packages` in
-  that workspace)
+  and at least one capability provider installed (`uv sync --all-packages --extra server`
+  in that workspace; `--extra server` selects the `server` extra of `nw-capabilities`)
 
 `uv` is used by the selected NumerixWeave environment. It is not required to
 typecheck or unit-test this repository.
@@ -80,7 +80,8 @@ NUMERIXWEAVE_PACKAGED_WORKSPACE="$(cd ../NumerixWeave && pwd)" \
 
 ## Select a NumerixWeave workspace Python
 
-1. Install NumerixWeave in its own clone (`uv sync --all-packages`).
+1. Install NumerixWeave in its own clone (`uv sync --all-packages --extra server`;
+   without the extra the capability service cannot start).
 2. Launch Studio and choose the NumerixWeave checkout folder when prompted.
 3. Studio probes and then spawns the **installed** module:
 
