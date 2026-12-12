@@ -4,7 +4,17 @@ title: "NumerixWeave Studio"
 type: software
 repository-code: "https://github.com/NumerixWeave/NW_Studio"
 version: 0.1.0
-date-released: 2026-12-09
+date-released: 2026-12-12
+# doi is the Zenodo concept DOI, which always resolves to the latest release;
+# identifiers lists the DOI of each archived release.
+doi: 10.5281/zenodo.25120483
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25120483
+    description: "All releases (concept DOI)"
+  - type: doi
+    value: 10.5281/zenodo.25120484
+    description: "Release v0.1.0"
 license: MIT
 authors:
   - family-names: "Osovski"
