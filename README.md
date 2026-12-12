@@ -2,6 +2,8 @@
 
 <img src="docs/assets/nw-studio.webp" alt="NumerixWeave Studio logo" width="200" align="right">
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25120483.svg)](https://doi.org/10.5281/zenodo.25120483)
+
 Tauri 2 + Vite + TypeScript desktop client for
 [NumerixWeave](https://github.com/NumerixWeave/NumerixWeave).
 
