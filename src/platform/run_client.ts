@@ -7,6 +7,7 @@ import type {
   RunStatus,
   StartRunRequest,
 } from "./api.generated.ts";
+import { getRunOptions, refusalDiagnostics, refusalMessage } from "./run_options.ts";
 import { isOpaqueResourceHandle, resolveContainedLocalPath } from "./run_artifacts.ts";
 import {
   applyCancelError,
@@ -32,7 +33,7 @@ import {
   type StartRunInput,
   type StartRunResult,
 } from "./run_store.ts";
-import { openContainedPath, resolveContainedPath } from "../tauri.ts";
+import { ApiRequestError, revealContainedPath, resolveContainedPath } from "../tauri.ts";
 
 export interface SseFrame {
   event: string;
@@ -47,7 +48,7 @@ export interface RunTransport {
 
 export interface ArtifactOpener {
   resolveContainedPath(path: string, roots: readonly string[]): Promise<string>;
-  openPath(path: string): Promise<void>;
+  showPath(path: string): Promise<void>;
 }
 
 export interface RunControllerOptions {
@@ -82,8 +83,8 @@ export function defaultArtifactOpener(): ArtifactOpener {
         return lexical;
       }
     },
-    openPath(path) {
-      return openContainedPath(path);
+    showPath(path) {
+      return revealContainedPath(path);
     },
   };
 }
@@ -136,6 +137,9 @@ function parseSseFrame(frame: string): SseFrame {
   return { event, data: dataLines.join("\n"), id };
 }
 
+/** Survives a reload of the window, but not the end of the app, which also ends the service. */
+const ACTIVE_RUN_KEY = "nw:active-run";
+
 class RunClient implements RunControllerHandle {
   readonly store: RunStore;
   private readonly transport: RunTransport;
@@ -152,6 +156,10 @@ class RunClient implements RunControllerHandle {
     this.opener = options.opener === undefined ? defaultArtifactOpener() : options.opener;
     this.reconnectDelayMs = options.reconnectDelayMs ?? 250;
     this.maxReconnects = options.maxReconnects ?? 8;
+    this.store.subscribe(() => {
+      const { phase } = this.store.getState();
+      if (isTerminalPhase(phase)) sessionStorage.removeItem(ACTIVE_RUN_KEY);
+    });
   }
 
   isActive(): boolean {
@@ -174,7 +182,7 @@ class RunClient implements RunControllerHandle {
   }
 
   async start(input: StartRunInput): Promise<StartRunResult> {
-    if (this.isActive()) {
+    if (this.isActive() || this.store.getState().phase === "starting") {
       return { ok: false, reason: "busy", message: "a run is already active" };
     }
     if (!input.documentAppId) {
@@ -198,13 +206,17 @@ class RunClient implements RunControllerHandle {
     const body: StartRunRequest = {
       app_id: input.documentAppId,
       document: input.document as DocumentEnvelopeInput,
+      ...(input.options ? { options: input.options as StartRunRequest["options"] } : {}),
     };
+    getRunOptions()?.setDiagnostics(input.documentAppId, []);
     let status: RunStatus;
     try {
       status = await this.transport.request<RunStatus>("/api/runs", body);
     } catch (err) {
-      const message = errorMessage(err);
-      this.store.replace(applyStartFailed(this.store.getState(), message));
+      const message = refusalMessage(err);
+      const refused = refusalDiagnostics(err);
+      getRunOptions()?.setDiagnostics(input.documentAppId, refused.options);
+      this.store.replace(applyStartFailed(this.store.getState(), message, [...refused.options, ...refused.document]));
       return { ok: false, reason: "start-failed", message };
     }
     this.store.replace(applyRunStatus(this.store.getState(), status));
@@ -214,8 +226,31 @@ class RunClient implements RunControllerHandle {
       this.store.replace(applyStartFailed(this.store.getState(), message));
       return { ok: false, reason: "start-failed", message };
     }
+    sessionStorage.setItem(ACTIVE_RUN_KEY, runId);
     await this.consume(runId, this.abort.signal);
     return { ok: true, runId };
+  }
+
+  async resume(): Promise<void> {
+    if (this.isActive()) {
+      await this.checkStillThere();
+      return;
+    }
+    const runId = sessionStorage.getItem(ACTIVE_RUN_KEY);
+    if (runId === null || this.isActive() || this.store.getState().phase === "starting") return;
+    let status: RunStatus;
+    try {
+      status = await this.transport.request<RunStatus>(`/api/runs/${encodeURIComponent(runId)}`);
+    } catch {
+      // A restarted service does not know the runs of the one before it.
+      sessionStorage.removeItem(ACTIVE_RUN_KEY);
+      return;
+    }
+    if (this.isActive() || this.store.getState().phase === "starting") return;
+    this.abort?.abort();
+    this.abort = new AbortController();
+    this.store.replace(applyRunStatus(applyStarting([]), status));
+    await this.consume(runId, this.abort.signal);
   }
 
   async cancel(): Promise<void> {
@@ -231,8 +266,25 @@ class RunClient implements RunControllerHandle {
       );
       this.store.replace(applyRunStatus(this.store.getState(), status));
     } catch (err) {
-      this.store.replace(applyCancelError(this.store.getState(), errorMessage(err)));
+      if (isUnknownRun(err)) this.endLostRun();
+      else this.store.replace(applyCancelError(this.store.getState(), errorMessage(err)));
     }
+  }
+
+  /** A service that was started again does not know the run, which ended with the service before. */
+  private async checkStillThere(): Promise<void> {
+    const runId = this.store.getState().runId;
+    if (!runId) return;
+    try {
+      await this.transport.request<RunStatus>(`/api/runs/${encodeURIComponent(runId)}`);
+    } catch (err) {
+      if (isUnknownRun(err) && this.store.getState().runId === runId) this.endLostRun();
+    }
+  }
+
+  private endLostRun(): void {
+    this.abort?.abort();
+    this.store.replace(applyStartFailed(this.store.getState(), "The run ended because the service was stopped."));
   }
 
   async shutdown(): Promise<void> {
@@ -263,18 +315,23 @@ class RunClient implements RunControllerHandle {
       if (typeof handle !== "string" || !handle.startsWith("artifact:")) {
         return { ok: false, message: "artifact is not a service-issued run handle" };
       }
+      let projection: ResolvedArtifactPath;
       try {
-        const projection = await this.transport.request<ResolvedArtifactPath>(
+        projection = await this.transport.request<ResolvedArtifactPath>(
           "/api/runs/artifacts/resolve",
           { handle }
         );
-        if (!isAbsoluteLocalPath(projection.path)) {
-          return { ok: false, message: "artifact service returned an invalid local path" };
-        }
-        if (this.opener) await this.opener.openPath(projection.path);
-        return { ok: true, path: projection.path };
       } catch {
-        return { ok: false, message: "artifact is stale, unavailable, or could not be opened" };
+        return { ok: false, message: "artifact is stale or unavailable" };
+      }
+      if (!isAbsoluteLocalPath(projection.path)) {
+        return { ok: false, message: "artifact service returned an invalid local path" };
+      }
+      try {
+        if (this.opener) await this.opener.showPath(projection.path);
+        return { ok: true, path: projection.path };
+      } catch (err) {
+        return { ok: false, message: `the folder could not be shown: ${errorMessage(err)}` };
       }
     }
     const contained = resolveContainedLocalPath(artifact.localPath, roots);
@@ -284,7 +341,7 @@ class RunClient implements RunControllerHandle {
     if (!this.opener) return { ok: true, path: contained };
     try {
       const resolved = await this.opener.resolveContainedPath(contained, roots);
-      await this.opener.openPath(resolved);
+      await this.opener.showPath(resolved);
       return { ok: true, path: resolved };
     } catch (err) {
       return { ok: false, message: errorMessage(err) };
@@ -344,6 +401,10 @@ class RunClient implements RunControllerHandle {
       }
     } catch (err) {
       if (signal.aborted || isAbortError(err)) return true;
+      if (isUnknownRun(err)) {
+        this.endLostRun();
+        return true;
+      }
     }
     if (attempts > this.maxReconnects) {
       this.store.replace(applyDisconnect(this.store.getState()));
@@ -379,6 +440,10 @@ function eventsPath(runId: string, after: number): string {
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function isUnknownRun(err: unknown): boolean {
+  return err instanceof ApiRequestError && err.status === 404;
 }
 
 function isAbortError(err: unknown): boolean {

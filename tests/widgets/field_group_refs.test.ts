@@ -53,9 +53,9 @@ describe("field-group local reference resolution", () => {
 
     expect(host.textContent).not.toContain("Unsupported schema construct");
     expect(host.textContent).not.toContain("Unresolved local $ref");
-    expect(host.querySelector<HTMLInputElement>("[data-pointer='/integrator/scheme']")?.value).toBe(
+    expect(host.querySelector<HTMLInputElement>("[data-pointer='/time/integrator/scheme']")?.value).toBe(
       "backward_euler"
     );
-    expect(host.querySelector<HTMLInputElement>("[data-pointer='/adaptive/enabled']")?.checked).toBe(true);
+    expect(host.querySelector<HTMLInputElement>("[data-pointer='/time/adaptive/enabled']")?.checked).toBe(true);
   });
 });

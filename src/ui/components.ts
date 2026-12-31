@@ -66,6 +66,38 @@ export function decorateControl(
   if (state === "loading") control.setAttribute("aria-busy", "true");
 }
 
+export interface Labelled<T extends HTMLElement> {
+  control: T;
+  label: HTMLLabelElement;
+  /** The text of the label, which can change. */
+  name: HTMLElement;
+}
+
+/** A control within its label. `id` is how tests and styles find it. */
+export function labelControl<T extends HTMLInputElement | HTMLSelectElement>(text: string, id: string, control: T): Labelled<T> {
+  control.setAttribute("data-result-control", id);
+  if (!(control instanceof HTMLInputElement && control.type === "range")) decorateControl(control);
+  const label = document.createElement("label");
+  const name = document.createElement("span");
+  name.textContent = text;
+  label.append(name, control);
+  return { control, label, name };
+}
+
+export function labelledInput(text: string, id: string, type: "text" | "number", value = ""): Labelled<HTMLInputElement> {
+  const input = document.createElement("input");
+  input.type = type;
+  if (type === "number") input.step = "any";
+  input.value = value;
+  return labelControl(text, id, input);
+}
+
+export function labelledSelect(text: string, id: string, choices: readonly (readonly [string, string])[] = []): Labelled<HTMLSelectElement> {
+  const select = document.createElement("select");
+  for (const [value, name] of choices) select.add(new Option(name, value));
+  return labelControl(text, id, select);
+}
+
 export interface FieldOptions {
   label: string;
   hint?: string;

@@ -1,0 +1,3 @@
+{"format": "numerixweave.view", "version": 1, "made_by": "tiprpo", "grid": {"shape": [2, 2, 1], "spacing": [0.5, 0.5, 0.5], "origin": [0.0, 0.0, 0.0]}, "steps": [
+{"step": 1, "time": 1.0, "fields": {"stress": {"file": "_chunks/step_000001/stress.bin", "dtype": "float64", "shape": [2, 2, 1, 3, 3], "at": "cell", "components": ["xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz"], "quantity": "stress", "measure": "small strain"}, "phase": {"file": "_chunks/step_000001/phase.bin", "dtype": "uint8", "shape": [2, 2, 1], "at": "cell"}}}
+]}

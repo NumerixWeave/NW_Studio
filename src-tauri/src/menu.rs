@@ -1,4 +1,4 @@
-//! Native application menu: File (Open, Save As, Quit) and Edit (predefined
+//! Native application menu: File (Open, Save, Save As, Quit) and Edit (predefined
 //! clipboard items, so OS bindings work unaided).
 //!
 //! The custom item IDs double as the event names forwarded to the webview;
@@ -9,12 +9,16 @@ use tauri::{AppHandle, Emitter, Runtime};
 
 /// Stable menu-item / event IDs shared with the webview.
 pub const MENU_OPEN: &str = "menu://open";
+pub const MENU_SAVE: &str = "menu://save";
 pub const MENU_SAVE_AS: &str = "menu://save_as";
 
 /// Build the application menu; generic so the `tauri::test` mock runtime can build it.
 pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let open = MenuItemBuilder::with_id(MENU_OPEN, "Open YAML…")
         .accelerator("CmdOrCtrl+O")
+        .build(app)?;
+    let save = MenuItemBuilder::with_id(MENU_SAVE, "Save")
+        .accelerator("CmdOrCtrl+S")
         .build(app)?;
     let save_as = MenuItemBuilder::with_id(MENU_SAVE_AS, "Save YAML As…")
         .accelerator("CmdOrCtrl+Shift+S")
@@ -23,6 +27,7 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     let file = SubmenuBuilder::new(app, "File")
         .item(&open)
+        .item(&save)
         .item(&save_as)
         .separator()
         .item(&quit)
@@ -38,12 +43,17 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     MenuBuilder::new(app).item(&file).item(&edit).build()
 }
 
-/// Forward the two custom File items to the webview; predefined items are OS-handled.
+/// Forward the custom File items to the webview; predefined items are OS-handled.
 pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event_id: &str) {
     match event_id {
         MENU_OPEN => {
             if let Err(e) = app.emit(MENU_OPEN, ()) {
                 eprintln!("[menu] failed to emit {MENU_OPEN}: {e}");
+            }
+        }
+        MENU_SAVE => {
+            if let Err(e) = app.emit(MENU_SAVE, ()) {
+                eprintln!("[menu] failed to emit {MENU_SAVE}: {e}");
             }
         }
         MENU_SAVE_AS => {

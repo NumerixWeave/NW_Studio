@@ -52,7 +52,7 @@ describe("artifact containment", () => {
     const controller = createRunController({
       opener: {
         resolveContainedPath: async (path) => path,
-        openPath: async (path) => {
+        showPath: async (path) => {
           opened.push(path);
         },
       },
@@ -103,7 +103,7 @@ describe("artifact containment", () => {
         resolveContainedPath: async () => {
           throw new Error("service-issued handles must not use caller-provided roots");
         },
-        openPath: async (path) => {
+        showPath: async (path) => {
           opened.push(path);
         },
       },

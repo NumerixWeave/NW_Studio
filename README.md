@@ -15,7 +15,7 @@ source, and it cannot run simulations without that service.
 The client is independently versioned and built. NumerixWeave remains the sole
 owner of simulation implementations and provider behavior.
 
-Status: public beta (0.1.0). Studio is research software for trusted, local,
+Status: public beta (0.2.0). Studio is research software for trusted, local,
 first-party use; see [`docs/known-limitations.md`](docs/known-limitations.md).
 
 ## Prerequisites
@@ -108,7 +108,7 @@ When launched (`pnpm tauri dev`, which needs a display), the shell probes the
 selected workspace Python and starts:
 
 ```bash
-python -m nw_capabilities serve --port 0 --token <token>
+python -m nw_capabilities serve --port 0
 ```
 
 Do not import NumerixWeave source. The two-repository workflow and the

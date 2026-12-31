@@ -207,6 +207,11 @@ export function controlId(pointer: string, suffix = ""): string {
   return `nw-widget-${base}${suffix ? `-${suffix}` : ""}`.replace(/-+/g, "-");
 }
 
+/** Id of a widget's control, unique when a page shows the same field twice. */
+export function widgetControlId(context: Pick<WidgetMountContext, "field" | "idScope">, suffix = ""): string {
+  return `${context.idScope ?? ""}${controlId(context.field.pointer, suffix)}`;
+}
+
 export function setEnabled(root: HTMLElement, enabled: boolean, readOnly: boolean): void {
   root.querySelectorAll<HTMLElement>("input, select, textarea, button").forEach((node) => {
     if (node.matches("[data-widget-keep-enabled]")) return;

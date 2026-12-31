@@ -25,13 +25,14 @@ body {
   width: 100dvw;
   height: 100dvh;
   grid-template-rows: var(--nw-header-height) minmax(0, 1fr) var(--nw-footer-height);
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   background: var(--nw-paper);
 }
 
 #app-header {
   display: flex;
   grid-row: 1;
+  grid-column: 1 / -1;
   align-items: center;
   overflow: hidden;
 }
@@ -45,7 +46,14 @@ body {
   min-width: 0;
   min-height: 0;
   grid-row: 2;
+  grid-column: 1;
   overflow: hidden;
+}
+
+#agent-panel {
+  width: clamp(320px, 32vw, 460px);
+  grid-row: 2;
+  grid-column: 2;
 }
 
 .app-boot-state {
@@ -65,19 +73,6 @@ body {
   text-align: center;
 }
 
-.app-boot-state__mark {
-  display: inline-grid;
-  width: 42px;
-  height: 42px;
-  place-items: center;
-  color: var(--nw-paper-2);
-  background: var(--nw-teal);
-  border: 2px solid var(--nw-ink);
-  border-radius: 12px 9px 13px 8px;
-  box-shadow: var(--nw-shadow-control);
-  font: 850 0.78rem/1 var(--nw-font-display);
-  transform: rotate(-1.5deg);
-}
 
 .app-boot-state strong {
   font: 850 1.05rem/1.25 var(--nw-font-display);
@@ -89,6 +84,7 @@ body {
 }
 
 #app-footer {
+  grid-column: 1 / -1;
   display: flex;
   grid-row: 3;
   align-items: center;
@@ -152,4 +148,42 @@ body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--nw-muted);
+}
+
+/* Without NumerixWeave: a line that says so, and the runs below. */
+.nw-results-only {
+  display: grid;
+  height: 100%;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.nw-results-only__notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 16px;
+  color: var(--nw-ink);
+  background: var(--nw-elev);
+  border-bottom: 2px solid var(--nw-ink);
+}
+
+.nw-results-only__notice > div {
+  flex: 1 1 320px;
+}
+
+.nw-results-only__notice small {
+  display: block;
+  font-size: 0.85rem;
+  white-space: pre-line;
+}
+
+/* The notice is where the banner would cover it. */
+[data-results-only] #app-banner {
+  top: auto;
+  bottom: var(--nw-footer-height);
+}
+
+[data-results-only] :is(#btn-agent, #btn-save, #btn-run) {
+  display: none;
 }

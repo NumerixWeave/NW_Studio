@@ -6,7 +6,9 @@
  * contract and cannot be registered.
  */
 
+import type { CompactView } from "../schema/compact_view.ts";
 import type { CatalogChoice, ExposureLevel, FallbackPolicy } from "../authoring/authoring_types.ts";
+import type { Diagnostic } from "../platform/api.generated.ts";
 import type { JsonPatchOp } from "../platform/document_store.ts";
 import type { JsonSchema } from "../schema/schema_types.ts";
 import type { WidgetRegistry } from "./widget_registry.ts";
@@ -60,6 +62,16 @@ export interface WidgetFactoryInput {
 export interface WidgetMountContext extends WidgetFactoryInput {
   /** Current authored document for generic profile pointers such as dimension selectors. */
   document?: unknown;
+  /** Provider findings for the whole document; an editor shows those below its own pointer. */
+  diagnostics?: readonly Diagnostic[];
+  /** Pointer of `value` in the document, when it differs from the field's own pointer. */
+  basePointer?: string;
+  /** Prefix that keeps element ids unique when a page shows the same field twice. */
+  idScope?: string;
+  /** Union variants the user picked, kept by the page across renders. */
+  variantChoices?: Map<string, number>;
+  /** Short form of the page, shared by its editors. */
+  compact?: CompactView;
   /** Provider document schema that owns local `$ref` targets used by this subschema. */
   schemaRoot?: JsonSchema;
   catalogs?: readonly CatalogChoice[];

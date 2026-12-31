@@ -9,7 +9,7 @@ import { getResourceController } from "../../platform/resource_controller.ts";
 import { decorateControl } from "../../ui/components.ts";
 import type { WidgetFactory, WidgetInstance, WidgetMountContext } from "../widget_contract.ts";
 import { extraArray, extraBoolean, extraString } from "../widget_contract.ts";
-import { controlId, setEnabled } from "../widget_host.ts";
+import { widgetControlId, setEnabled } from "../widget_host.ts";
 
 interface MatrixAxis {
   key: string;
@@ -126,7 +126,7 @@ export function mountAssignmentMatrix(host: HTMLElement, context: WidgetMountCon
           const td = document.createElement("td");
           const input = document.createElement("input");
           input.type = "checkbox";
-          input.id = controlId(context.field.pointer, `${rowIndex}-${colIndex}`);
+          input.id = widgetControlId(context, `${rowIndex}-${colIndex}`);
           input.checked = assigned.includes(column.key);
           input.setAttribute("aria-label", `Assign ${row.label} to ${column.label}`);
           context.lifecycle.addListener(input, "change", () => {
@@ -142,7 +142,7 @@ export function mountAssignmentMatrix(host: HTMLElement, context: WidgetMountCon
       } else {
         const td = document.createElement("td");
         const select = document.createElement("select");
-        select.id = controlId(context.field.pointer, `row-${rowIndex}`);
+        select.id = widgetControlId(context, `row-${rowIndex}`);
         select.setAttribute("aria-label", `Assign ${row.label}`);
         select.setAttribute("data-matrix-select", row.key);
         const empty = document.createElement("option");

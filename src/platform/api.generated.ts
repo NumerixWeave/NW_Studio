@@ -40,6 +40,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/apps/{app_id}/documents/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Document */
+        post: operations["checkDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/apps/{app_id}/documents/evaluate": {
         parameters: {
             query?: never;
@@ -193,6 +210,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/apps/{app_id}/run-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run options of an app on this machine; refresh asks the machine again */
+        get: operations["getCapabilityProviderRunOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/apps/{app_id}/schemas": {
         parameters: {
             query?: never;
@@ -219,6 +253,23 @@ export interface paths {
         };
         /** Get Templates */
         get: operations["getCapabilityProviderTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps/{app_id}/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workflows */
+        get: operations["getCapabilityProviderWorkflows"];
         put?: never;
         post?: never;
         delete?: never;
@@ -541,7 +592,7 @@ export interface components {
         };
         /**
          * AuthoringPage
-         * @description A page of blocks, plus the actions offered from it.
+         * @description A page of blocks, plus the questions asked and the actions offered on it.
          */
         AuthoringPage: {
             /**
@@ -558,6 +609,16 @@ export interface components {
             description: string;
             /** Id */
             id: string;
+            /**
+             * Questions
+             * @default []
+             */
+            questions: components["schemas"]["AuthoringQuestion"][];
+            /**
+             * Questions Unmatched
+             * @default
+             */
+            questions_unmatched: string;
             /** Title */
             title: string;
             /**
@@ -580,6 +641,22 @@ export interface components {
             /** Views */
             views: components["schemas"]["AuthoringView"][];
             widget_vocabulary_version: components["schemas"]["SemanticVersion"];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * AuthoringQuestion
+         * @description A question about the user's problem; the answers of a page choose a workflow.
+         *
+         *     ``Workflow.answers`` lists the option ids that lead to a workflow, by question id.
+         */
+        AuthoringQuestion: {
+            /** Id */
+            id: string;
+            /** Options */
+            options: components["schemas"]["QuestionOption"][];
+            /** Text */
+            text: string;
         } & {
             [key: string]: unknown;
         };
@@ -634,6 +711,77 @@ export interface components {
             unavailable_reason: string;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * CaseCheck
+         * @description ``valid`` means that the structure and the values are right. ``ready`` means that the
+         *     input files are there as well and the application can run the case. Neither means that the
+         *     physics is right.
+         */
+        CaseCheck: {
+            /** App Id */
+            app_id: string;
+            /**
+             * Findings
+             * @default []
+             */
+            findings: components["schemas"]["CaseFinding"][];
+            /**
+             * Inputs
+             * @default []
+             */
+            inputs: components["schemas"]["CaseInput"][];
+            /** Ready */
+            ready: boolean;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Supported Study
+             * @default
+             */
+            supported_study: string;
+            /** Valid */
+            valid: boolean;
+        };
+        /** CaseFinding */
+        CaseFinding: {
+            /** Code */
+            code: string;
+            /**
+             * Folder
+             * @default
+             */
+            folder: string;
+            level: components["schemas"]["FindingLevel"];
+            /** Line */
+            line?: number | null;
+            /** Message */
+            message: string;
+            patch?: components["schemas"]["JsonPatch"] | null;
+            /**
+             * Pointer
+             * @default
+             */
+            pointer: string;
+            /**
+             * Scope
+             * @default document
+             */
+            scope: string;
+        };
+        /**
+         * CaseInput
+         * @description One file that the case reads.
+         */
+        CaseInput: {
+            /** Authored */
+            authored: string;
+            /** Exists */
+            exists: boolean;
+            /** Pointer */
+            pointer: string;
+            /** Resolved */
+            resolved: string;
         };
         /**
          * Catalog
@@ -692,6 +840,13 @@ export interface components {
             value: unknown;
         } & {
             [key: string]: unknown;
+        };
+        /** CheckRequest */
+        CheckRequest: {
+            /** Content */
+            content: string;
+            options?: components["schemas"]["RunOptions"] | null;
+            source: components["schemas"]["DocumentSource"];
         };
         /**
          * Comparison
@@ -1071,6 +1226,12 @@ export interface components {
          */
         FallbackPolicy: "optional" | "mandatory";
         /**
+         * FindingLevel
+         * @description What a finding asks of the engineer.
+         * @enum {string}
+         */
+        FindingLevel: "block" | "ask" | "warn" | "suggest";
+        /**
          * HealthResponse
          * @description Unauthenticated liveness and protocol-major negotiation payload.
          */
@@ -1078,7 +1239,7 @@ export interface components {
             /**
              * @default {
              *       "major": 1,
-             *       "minor": 0,
+             *       "minor": 4,
              *       "patch": 0
              *     }
              */
@@ -1112,6 +1273,11 @@ export interface components {
             error: components["schemas"]["ErrorEnvelope"] | null;
             /** @default ok */
             health: components["schemas"]["ProviderHealth"];
+            /**
+             * Label
+             * @default
+             */
+            label: string;
             /** @default null */
             manifest: components["schemas"]["AppManifest"] | null;
             /** @default null */
@@ -1138,6 +1304,32 @@ export interface components {
          * @enum {string}
          */
         LogStream: "stdout" | "stderr";
+        /**
+         * MachineFacts
+         * @description What the choices were derived from.
+         */
+        MachineFacts: {
+            /** Cpu Count */
+            cpu_count: number;
+            /** Gpu Count */
+            gpu_count: number;
+            /**
+             * Gpu Source
+             * @enum {string}
+             */
+            gpu_source: "mask" | "nvidia-smi" | "none";
+            /** Platform */
+            platform: string;
+            /** Torch Installed */
+            torch_installed: boolean;
+            /**
+             * Tree Stop
+             * @default false
+             */
+            tree_stop: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * MigrationOutcome
          * @description Closed vocabulary.
@@ -1282,6 +1474,38 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * OptionChoice
+         * @description One value a client can offer, with the reason when this machine cannot use it.
+         */
+        OptionChoice: {
+            /**
+             * Available
+             * @default true
+             */
+            available: boolean;
+            /** @default stable */
+            maturity: components["schemas"]["SupportMaturity"];
+            /**
+             * Max Processes
+             * @default null
+             */
+            max_processes: number | null;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Unavailable Reason
+             * @default
+             */
+            unavailable_reason: string;
+            /** Value */
+            value: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ParseRequest */
         ParseRequest: {
             /** Content */
@@ -1374,6 +1598,20 @@ export interface components {
          * @enum {string}
          */
         ProviderState: "available" | "degraded" | "incompatible" | "failed";
+        /**
+         * QuestionOption
+         * @description One answer to a question of a page, with a one-sentence description.
+         */
+        QuestionOption: {
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * RecognitionCandidate
          * @description One provider's claim on a set of bytes, with its reasons.
@@ -1675,6 +1913,11 @@ export interface components {
              */
             memory_bytes: number | null;
             /**
+             * Terminate Grace Seconds
+             * @default null
+             */
+            terminate_grace_seconds: number | null;
+            /**
              * Wall Time Seconds
              * @default null
              */
@@ -1802,9 +2045,89 @@ export interface components {
          * @description One chunk of output, attributed to a stream.
          */
         RunLog: {
+            /**
+             * Rank
+             * @default null
+             */
+            rank: number | null;
             stream: components["schemas"]["LogStream"];
             /** Text */
             text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * RunOptions
+         * @description The choices of one start. An app narrows them in a subclass.
+         *
+         *     Unknown keys are refused, unlike in the other contract models: an option that is silently
+         *     ignored would start another run than the one that was asked for.
+         */
+        RunOptions: {
+            /**
+             * Backend
+             * @description Where the kernels run. Without a value the service's TI_BACKEND decides, and cpu when that is not set.
+             * @default null
+             */
+            backend: ("cpu" | "cuda" | "vulkan" | "metal") | null;
+            /**
+             * GPUs
+             * @description GPU numbers, one per process, counted among the GPUs the service sees. Without a value the first ones are used.
+             * @default null
+             */
+            devices: number[] | null;
+            /**
+             * Launcher
+             * @description Program that starts the processes. Without a value: none for one process, loopback on cpu, torchrun on cuda.
+             * @default null
+             */
+            launcher: ("none" | "loopback" | "torchrun") | null;
+            /**
+             * Processes
+             * @description Number of processes. Several processes split the domain and need a decomposition in the document.
+             * @default 1
+             */
+            processes: number;
+        };
+        /**
+         * RunOptionsDescriptor
+         * @description The run options of one app on this machine.
+         */
+        RunOptionsDescriptor: {
+            /** App Id */
+            app_id: string;
+            /**
+             * Backends
+             * @default []
+             */
+            backends: components["schemas"]["OptionChoice"][];
+            /**
+             * @default {
+             *       "backend": null,
+             *       "devices": null,
+             *       "launcher": null,
+             *       "processes": 1
+             *     }
+             */
+            defaults: components["schemas"]["RunOptions"];
+            /**
+             * Launchers
+             * @default []
+             */
+            launchers: components["schemas"]["OptionChoice"][];
+            /** @default null */
+            machine: components["schemas"]["MachineFacts"] | null;
+            /** Options Schema */
+            options_schema?: {
+                [key: string]: unknown;
+            };
+            /** Supported */
+            supported: boolean;
+            /**
+             * Unsupported Reason
+             * @default
+             */
+            unsupported_reason: string;
         } & {
             [key: string]: unknown;
         };
@@ -1873,10 +2196,16 @@ export interface components {
              */
             env_passthrough: string[];
             /**
+             * Lifeline
+             * @default false
+             */
+            lifeline: boolean;
+            /**
              * @default {
              *       "cpu_count": null,
              *       "max_output_bytes": null,
              *       "memory_bytes": null,
+             *       "terminate_grace_seconds": null,
              *       "wall_time_seconds": null
              *     }
              */
@@ -1987,7 +2316,7 @@ export interface components {
         Severity: "error" | "warning" | "info" | "hint";
         /**
          * SourceFormat
-         * @description On-disk document formats. Closed vocabulary.
+         * @description Document formats. An application takes only those in its ``document_formats``.
          * @enum {string}
          */
         SourceFormat: "yaml" | "json";
@@ -2039,6 +2368,7 @@ export interface components {
             /** App Id */
             app_id: string;
             document: components["schemas"]["DocumentEnvelope-Input"];
+            options?: components["schemas"]["RunOptions"] | null;
         };
         /**
          * SuggestedFix
@@ -2084,6 +2414,11 @@ export interface components {
          * @description Authenticated, client-neutral service metadata.
          */
         SystemMetadataResponse: {
+            /**
+             * Allowed Roots
+             * @default []
+             */
+            allowed_roots: string[];
             /** Auth Header */
             auth_header: string;
             /**
@@ -2094,7 +2429,7 @@ export interface components {
             /**
              * @default {
              *       "major": 1,
-             *       "minor": 0,
+             *       "minor": 4,
              *       "patch": 0
              *     }
              */
@@ -2225,8 +2560,16 @@ export interface components {
         /**
          * Workflow
          * @description An ordered set of steps, optionally seeding a document.
+         *
+         *     ``seed`` starts a new document. ``identity`` and ``starting_values`` turn a document that
+         *     already has content into this workflow; :func:`apply_workflow_seed` is the reference for
+         *     how a client applies them.
          */
         Workflow: {
+            /** Answers */
+            answers?: {
+                [key: string]: string[];
+            };
             /**
              * @default {
              *       "app_id": "",
@@ -2247,11 +2590,13 @@ export interface components {
             evidence: components["schemas"]["EvidenceRef"][];
             /** Id */
             id: string;
+            identity?: components["schemas"]["JsonPatch"];
             /**
              * Seed
              * @default null
              */
             seed: (components["schemas"]["DocumentBody"] | components["schemas"]["PatchBody"]) | null;
+            starting_values?: components["schemas"]["JsonPatch"];
             /** Steps */
             steps: components["schemas"]["WorkflowStep"][];
             /** Title */
@@ -2313,10 +2658,15 @@ export type AuthoringBlock = components['schemas']['AuthoringBlock'];
 export type AuthoringField = components['schemas']['AuthoringField'];
 export type AuthoringPage = components['schemas']['AuthoringPage'];
 export type AuthoringProfile = components['schemas']['AuthoringProfile'];
+export type AuthoringQuestion = components['schemas']['AuthoringQuestion'];
 export type AuthoringView = components['schemas']['AuthoringView'];
 export type CapabilitySpec = components['schemas']['CapabilitySpec'];
+export type CaseCheck = components['schemas']['CaseCheck'];
+export type CaseFinding = components['schemas']['CaseFinding'];
+export type CaseInput = components['schemas']['CaseInput'];
 export type Catalog = components['schemas']['Catalog'];
 export type CatalogEntry = components['schemas']['CatalogEntry'];
+export type CheckRequest = components['schemas']['CheckRequest'];
 export type Comparison = components['schemas']['Comparison'];
 export type CompatibilityPredicate = components['schemas']['CompatibilityPredicate'];
 export type CompatibilityRange = components['schemas']['CompatibilityRange'];
@@ -2339,11 +2689,13 @@ export type EvidenceKind = components['schemas']['EvidenceKind'];
 export type EvidenceRef = components['schemas']['EvidenceRef'];
 export type ExposureLevel = components['schemas']['ExposureLevel'];
 export type FallbackPolicy = components['schemas']['FallbackPolicy'];
+export type FindingLevel = components['schemas']['FindingLevel'];
 export type HealthResponse = components['schemas']['HealthResponse'];
 export type HttpValidationError = components['schemas']['HTTPValidationError'];
 export type InstalledApp = components['schemas']['InstalledApp'];
 export type JsonPatch = components['schemas']['JsonPatch'];
 export type LogStream = components['schemas']['LogStream'];
+export type MachineFacts = components['schemas']['MachineFacts'];
 export type MigrationOutcome = components['schemas']['MigrationOutcome'];
 export type MigrationRequest = components['schemas']['MigrationRequest'];
 export type MigrationResult = components['schemas']['MigrationResult'];
@@ -2352,6 +2704,7 @@ export type OperationRequest = components['schemas']['OperationRequest'];
 export type OperationResult = components['schemas']['OperationResult'];
 export type OperationSafety = components['schemas']['OperationSafety'];
 export type OperationSpec = components['schemas']['OperationSpec'];
+export type OptionChoice = components['schemas']['OptionChoice'];
 export type ParseRequest = components['schemas']['ParseRequest'];
 export type ParseResult = components['schemas']['ParseResult'];
 export type PatchBody = components['schemas']['PatchBody'];
@@ -2359,6 +2712,7 @@ export type ProviderDescriptor = components['schemas']['ProviderDescriptor'];
 export type ProviderHealth = components['schemas']['ProviderHealth'];
 export type ProviderProvenance = components['schemas']['ProviderProvenance'];
 export type ProviderState = components['schemas']['ProviderState'];
+export type QuestionOption = components['schemas']['QuestionOption'];
 export type RecognitionCandidate = components['schemas']['RecognitionCandidate'];
 export type RecognitionConfidence = components['schemas']['RecognitionConfidence'];
 export type RecognitionRequest = components['schemas']['RecognitionRequest'];
@@ -2383,6 +2737,8 @@ export type ResourceTable = components['schemas']['ResourceTable'];
 export type RunArtifact = components['schemas']['RunArtifact'];
 export type RunEvent = components['schemas']['RunEvent'];
 export type RunLog = components['schemas']['RunLog'];
+export type RunOptions = components['schemas']['RunOptions'];
+export type RunOptionsDescriptor = components['schemas']['RunOptionsDescriptor'];
 export type RunProgress = components['schemas']['RunProgress'];
 export type RunSpec = components['schemas']['RunSpec'];
 export type RunStatus = components['schemas']['RunStatus'];
@@ -2506,6 +2862,113 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    checkDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseCheck"];
+                };
+            };
+            /** @description Missing or invalid capability-service authentication token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3070,6 +3533,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     listOperations: {
@@ -3330,6 +3802,93 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getCapabilityProviderRunOptions: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOptionsDescriptor"];
+                };
+            };
+            /** @description Missing or invalid capability-service authentication token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     getCapabilityProviderSchemas: {
@@ -3397,6 +3956,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
         };
     };
     getCapabilityProviderTemplates: {
@@ -3457,6 +4025,91 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getCapabilityProviderWorkflows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"][];
+                };
+            };
+            /** @description Missing or invalid capability-service authentication token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Gateway Timeout */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };

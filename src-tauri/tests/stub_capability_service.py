@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import json
+import secrets
 import os
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -34,12 +36,14 @@ def _probe(argv: list[str]) -> int:
     elif classification == "broken_providers":
         providers = [{"app_id": "mockapp", "classification": "broken"}]
 
+    provided = _version(provided_major)
+    provided["minor"] = int(_flag(argv, "--probe-minor", "0"))
     document = {
         "classification": classification,
         "service": "NumerixWeave capability service",
         "service_version": "0.1.0",
         "protocol": {
-            "provided": _version(provided_major),
+            "provided": provided,
             "required": _version(1),
             "compatible": provided_major == 1,
         },
@@ -53,7 +57,21 @@ def _probe(argv: list[str]) -> int:
 
 
 def _serve(argv: list[str]) -> int:
-    token = _flag(argv, "--token")
+    if "--token" in argv:
+        sys.stderr.write("the token must not be on the command line\n")
+        return 2
+    token = secrets.token_urlsafe(24)
+    exit_with_client = "--exit-on-stdin-eof" in argv
+    if exit_with_client and _flag(argv, "--probe-minor", "0") == "0":
+        sys.stderr.write("unrecognized arguments: --exit-on-stdin-eof\n")
+        return 2
+    readable = [argv[i + 1] for i, item in enumerate(argv) if item == "--allowed-root"]
+    if readable and int(_flag(argv, "--probe-minor", "0")) < 4:
+        sys.stderr.write("unrecognized arguments: --allowed-root\n")
+        return 2
+    if readable:
+        with open("allowed-roots", "w", encoding="utf-8") as record:
+            record.write("\n".join(readable))
     health_major = int(_flag(argv, "--health-major", "1"))
     health_minor = int(_flag(argv, "--health-minor", "0"))
 
@@ -93,8 +111,20 @@ def _serve(argv: list[str]) -> int:
     port = int(server.server_address[1])
     with open(os.path.join(os.getcwd(), "capability-stub.pid"), "w", encoding="utf-8") as stream:
         stream.write(str(os.getpid()))
+    if "--run-root" in argv:
+        with open(os.path.join(os.getcwd(), "run-root"), "w", encoding="utf-8") as stream:
+            stream.write(_flag(argv, "--run-root"))
     sys.stdout.write(f"READY {port} {token}\n")
     sys.stdout.flush()
+    if exit_with_client:
+
+        def stop_at_eof() -> None:
+            sys.stdin.read()
+            with open(os.path.join(os.getcwd(), "stdin-eof"), "w", encoding="utf-8"):
+                pass
+            server.shutdown()
+
+        threading.Thread(target=stop_at_eof, daemon=True).start()
     server.serve_forever()
     return 0
 

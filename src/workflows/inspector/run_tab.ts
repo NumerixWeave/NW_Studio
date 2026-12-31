@@ -4,11 +4,14 @@ import {
   getRunController,
   isActiveSnapshot,
   viewStateOf,
-  type AcceptedArtifact,
   type RunPane,
   type RunSnapshot,
   type RunStateListener,
 } from "../../platform/run_store.ts";
+import { getRunOptions } from "../../platform/run_options.ts";
+import { getResults } from "../../platform/results_folder.ts";
+import { mountResultsNotice } from "../results_notice.ts";
+import { mountRunOptionsForm } from "../run_options_form.ts";
 import type { InspectorTab } from "../inspector_tabs.ts";
 
 export interface RunTabCallbacks {
@@ -18,6 +21,7 @@ export interface RunTabCallbacks {
 export interface RunTabHandle {
   tab: InspectorTab;
   getPane: () => RunPane | null;
+  destroy: () => void;
 }
 
 export function createRunTab(callbacks: RunTabCallbacks): RunTabHandle {
@@ -29,6 +33,8 @@ export function createRunTab(callbacks: RunTabCallbacks): RunTabHandle {
   let artifactsEl: HTMLElement | null = null;
   let lastView: ReturnType<typeof viewStateOf> | null = null;
   let unsubscribe: (() => void) | null = null;
+  let stopOptions: (() => void) | null = null;
+  let stopNotice: (() => void) | null = null;
   const pane: RunPane = {
     async start() {
       await getRunController()?.requestStart();
@@ -51,6 +57,14 @@ export function createRunTab(callbacks: RunTabCallbacks): RunTabHandle {
       const root = document.createElement("section");
       root.className = "inspector-run";
       root.setAttribute("data-run-inspector", "");
+
+      stopNotice?.();
+      const results = getResults();
+      stopNotice = results ? mountResultsNotice(root, results) : null;
+
+      stopOptions?.();
+      const runOptions = getRunOptions();
+      stopOptions = runOptions ? mountRunOptionsForm(root, runOptions, "run-tab-") : null;
 
       statusEl = document.createElement("p");
       statusEl.className = "inspector-run__status";
@@ -129,7 +143,15 @@ export function createRunTab(callbacks: RunTabCallbacks): RunTabHandle {
     }
   }
 
-  return { tab, getPane: () => pane };
+  return {
+    tab,
+    getPane: () => pane,
+    destroy() {
+      unsubscribe?.();
+      stopOptions?.();
+      stopNotice?.();
+    },
+  };
 }
 
 function lifecycleView(snapshot: RunSnapshot): ReturnType<typeof viewStateOf> {
@@ -146,9 +168,16 @@ function statusText(snapshot: RunSnapshot): string {
   const view = viewStateOf(snapshot.phase);
   if (view === "running") return snapshot.phase === "disconnected" ? "Disconnected" : "Running";
   if (view === "done") return "Completed";
+  if (view === "failed" && snapshot.phase !== "protocol_error" && reachedEventLimit(snapshot)) {
+    return "Stopped: the run reported more events than NumerixWeave keeps. This is a limit of the reporting, not a fault of the case. The results may be complete; see them in Runs.";
+  }
   if (view === "failed") return snapshot.phase === "protocol_error" ? "Protocol error" : "Failed";
   if (view === "cancelled") return "Cancelled";
   return "Idle";
+}
+
+function reachedEventLimit(snapshot: RunSnapshot): boolean {
+  return snapshot.diagnostics.some(({ code, severity }) => code === "run_event_limit_reached" && severity === "error");
 }
 
 function paintProgress(host: HTMLElement, snapshot: RunSnapshot): void {
@@ -181,7 +210,8 @@ function paintDiagnostics(host: HTMLElement, snapshot: RunSnapshot): void {
   for (const diagnostic of snapshot.diagnostics) {
     const item = document.createElement("li");
     item.setAttribute("data-run-diagnostic", diagnostic.severity);
-    item.textContent = `${diagnostic.severity}: ${diagnostic.message}`;
+    const at = diagnostic.pointer ? ` (${diagnostic.pointer.slice(1).replace(/\//g, ".")})` : "";
+    item.textContent = `${diagnostic.severity}: ${diagnostic.message}${at}`;
     host.appendChild(item);
   }
 }
@@ -197,17 +227,23 @@ function paintArtifacts(host: HTMLElement, snapshot: RunSnapshot): void {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "nw-button nw-button--quiet nw-button--small";
-    button.textContent = "Open";
+    button.textContent = "Show in folder";
     button.setAttribute("data-run-artifact-open", artifact.name);
-    button.disabled = artifact.localPath === null;
+    const issued = typeof artifact.handle.handle === "string" && artifact.handle.handle.startsWith("artifact:");
+    const finished = snapshot.phase === "completed";
+    button.disabled = artifact.localPath === null && !(issued && finished);
+    if (issued && !finished) button.title = "The service opens results after the run has completed.";
+    const note = document.createElement("span");
+    note.setAttribute("role", "status");
     button.addEventListener("click", () => {
-      void openArtifact(artifact);
+      void getRunController()
+        ?.openArtifact(artifact)
+        .then((result) => {
+          note.textContent = result.ok ? "" : ` ${result.message}`;
+        });
     });
-    item.appendChild(button);
+    item.append(button, note);
     host.appendChild(item);
   }
 }
 
-async function openArtifact(artifact: AcceptedArtifact): Promise<void> {
-  await getRunController()?.openArtifact(artifact);
-}

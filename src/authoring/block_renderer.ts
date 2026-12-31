@@ -13,13 +13,20 @@ import {
   projectFieldState,
   projectOptionState,
   toWidgetFieldState,
+  type ProjectedFieldState,
 } from "../platform/field_state.ts";
+import type { Diagnostic } from "../platform/api.generated.ts";
+import { experimentalValues } from "../schema/experimental.ts";
+import { classifySchema } from "../schema/schema_features.ts";
 import type { JsonSchema } from "../schema/schema_types.ts";
 import { createField, decorateControl } from "../ui/components.ts";
+import { askConfirmation } from "../ui/confirm_dialog.ts";
 import {
   inferSchema,
   schemaAtPointer,
 } from "../widgets/schema_at_pointer.ts";
+import { mountFallbackEditor } from "../widgets/fallback_widget.ts";
+import { setEnabled } from "../widgets/widget_host.ts";
 import type { WidgetRegistry } from "../widgets/widget_registry.ts";
 import type { WidgetHandle } from "../widgets/widget_contract.ts";
 import { BUILTIN_WIDGET_REGISTRY } from "../widgets/widget_registry.ts";
@@ -36,6 +43,8 @@ import {
 import { widgetId } from "./authoring_types.ts";
 import { evaluateCondition } from "./conditions.ts";
 import { pointerExists, resolvePointer } from "./pointers.ts";
+import { isWithin, repeatedFields, showsWholeBlock } from "./page_fields.ts";
+import { createMoreSection, placeField, type CompactView } from "../schema/compact_view.ts";
 
 export interface BlockRenderOptions {
   document: unknown;
@@ -44,10 +53,21 @@ export interface BlockRenderOptions {
   knownWidgetIds?: ReadonlySet<string>;
   widgets?: WidgetRegistry;
   schema?: JsonSchema;
+  diagnostics?: readonly Diagnostic[];
   notices?: readonly AuthoringNotice[];
+  /** Current document, for fields whose value another field on the page has changed. */
+  readDocument?: () => unknown;
+  variantChoices?: Map<string, number>;
+  /** Keep less important fields in closed sections; without it every field is in view. */
+  compact?: CompactView;
   onFieldChange: (pointer: string, value: unknown) => void;
   onPatch?: (ops: JsonPatchOp[]) => void;
   onAction?: (actionId: string) => void;
+}
+
+interface MountedField {
+  pointer: string;
+  handle: Pick<WidgetHandle, "destroy" | "update">;
 }
 
 export interface PageRenderBinding {
@@ -59,7 +79,7 @@ export function renderAuthoringPage(
   host: HTMLElement,
   options: BlockRenderOptions
 ): PageRenderBinding {
-  const handles: WidgetHandle[] = [];
+  const handles: MountedField[] = [];
   host.replaceChildren();
   const root = document.createElement("section");
   root.className = "authoring-page";
@@ -83,6 +103,11 @@ export function renderAuthoringPage(
     }
   }
 
+  const shown = page.blocks
+    .filter((block) => blockIsVisible(block, options.document, options.uiState))
+    .flatMap((block) => block.fields)
+    .filter((field) => fieldIsVisible(field, options.document, options.uiState));
+  const repeated = options.compact ? repeatedFields(shown, options.schema) : new Set<AuthoringField>();
   for (const block of page.blocks) {
     if (!blockIsVisible(block, options.document, options.uiState)) continue;
     if (!BUILTIN_BLOCK_KINDS.has(block.kind)) {
@@ -90,7 +115,9 @@ export function renderAuthoringPage(
       if (notice) root.appendChild(renderNotice(notice));
       continue;
     }
-    root.appendChild(renderFieldGroup(block, options, handles));
+    const group = renderFieldGroup(block, options, handles, repeated);
+    hideRepeatedHeadings(group, page.title);
+    root.appendChild(group);
   }
 
   if (page.actions.length > 0) {
@@ -103,7 +130,11 @@ export function renderAuthoringPage(
       button.className = "nw-button nw-button--secondary";
       button.setAttribute("data-authoring-action", action.action_id);
       button.textContent = action.title;
-      button.addEventListener("click", () => options.onAction?.(action.action_id));
+      button.addEventListener("click", () => {
+        const act = (): void => options.onAction?.(action.action_id);
+        if (action.confirm) void askConfirmation(`${action.title}?`, action.title).then((agreed) => agreed && act());
+        else act();
+      });
       actions.appendChild(button);
     }
     root.appendChild(actions);
@@ -112,7 +143,7 @@ export function renderAuthoringPage(
   host.appendChild(root);
   return {
     destroy() {
-      for (const handle of handles) handle.destroy();
+      for (const { handle } of handles) handle.destroy();
       handles.length = 0;
     },
   };
@@ -121,7 +152,8 @@ export function renderAuthoringPage(
 export function renderFieldGroup(
   block: AuthoringBlock,
   options: BlockRenderOptions,
-  handles: WidgetHandle[] = []
+  handles: MountedField[] = [],
+  repeated: ReadonlySet<AuthoringField> = new Set()
 ): HTMLElement {
   const section = document.createElement("section");
   section.className = "authoring-block";
@@ -139,9 +171,17 @@ export function renderFieldGroup(
     section.appendChild(description);
   }
 
+  const later: AuthoringField[] = [];
   for (const field of block.fields) {
-    if (!fieldIsVisible(field, options.document, options.uiState)) continue;
-    section.appendChild(renderField(field, options, handles));
+    if (repeated.has(field) || !fieldIsVisible(field, options.document, options.uiState)) continue;
+    if (staysInView(field, options)) section.appendChild(renderField(field, options, handles));
+    else later.push(field);
+  }
+  if (options.compact && later.length > 0) {
+    const more = createMoreSection(options.compact, `block:${block.id}`);
+    for (const field of later) more.body.appendChild(renderField(field, options, handles));
+    more.finish(later.length, later.filter((field) => hasProblem(field, options)).length);
+    section.appendChild(more.root);
   }
 
   for (const hint of incompleteHints(block.completion, options.document)) {
@@ -153,6 +193,36 @@ export function renderFieldGroup(
   }
 
   return section;
+}
+
+/** A page, its only block and the widget in it often have the same title; one of them is enough to see. */
+function hideRepeatedHeadings(group: HTMLElement, pageTitle: string): void {
+  const heading = group.querySelector<HTMLElement>(":scope > h3");
+  const said = new Set([pageTitle, heading?.textContent ?? ""]);
+  if (heading?.textContent === pageTitle) heading.classList.add("visually-hidden");
+  for (const inner of group.querySelectorAll<HTMLElement>(".nw-widget-cards > h3")) {
+    if (said.has(inner.textContent ?? "")) inner.classList.add("visually-hidden");
+  }
+}
+
+function hasProblem(field: AuthoringField, options: BlockRenderOptions): boolean {
+  return (options.diagnostics ?? []).some(
+    (item) => item.severity === "error" && item.pointer != null && isWithin(item.pointer, field.pointer)
+  );
+}
+
+function staysInView(field: AuthoringField, options: BlockRenderOptions): boolean {
+  const view = options.compact;
+  if (!view) return true;
+  const key = `field:${field.pointer}:${field.widget?.name ?? ""}`;
+  return (
+    placeField(view, key, () => {
+      if (field.exposure === "essential" || view.isEssential(field.pointer) || hasProblem(field, options)) return true;
+      if (pointerExists(options.document, field.pointer)) return resolvePointer(options.document, field.pointer) !== null;
+      // A common block keeps its title in view; its own fields wait inside it.
+      return field.exposure === "common" && (field.widget !== null || showsWholeBlock(field, options.schema));
+    }) === "main"
+  );
 }
 
 export function renderNotice(notice: AuthoringNotice): HTMLElement {
@@ -175,7 +245,7 @@ export function renderNotice(notice: AuthoringNotice): HTMLElement {
 function renderField(
   field: AuthoringField,
   options: BlockRenderOptions,
-  handles: WidgetHandle[]
+  handles: MountedField[]
 ): HTMLElement {
   const projected = projectFieldState(options.uiState, field.pointer, {
     visible: fieldIsVisible(field, options.document, options.uiState),
@@ -222,21 +292,25 @@ function renderField(
       catalogs: options.catalogs,
       widgets: registry,
       uiState: options.uiState,
+      diagnostics: options.diagnostics,
       onAction: options.onAction,
+      variantChoices: options.variantChoices,
+      compact: options.compact,
+      idScope: idScope(handles),
       onPatch: (ops) => {
-        const scoped = ops.map((op) => ({ ...op, path: scopeFieldPatch(field.pointer, op.path) }));
-        if (options.onPatch) {
-          options.onPatch(scoped);
-          return;
-        }
-        for (const op of scoped) {
-          if (op.op === "replace" || op.op === "add") {
-            options.onFieldChange(op.path, (op as { value: unknown }).value);
-          }
-        }
+        emitScopedPatch(field.pointer, ops, options);
+        refreshOverlapping(handles, mounted, options);
       },
     });
-    handles.push(handle);
+    const mounted: MountedField = { pointer: field.pointer, handle };
+    handles.push(mounted);
+    return wrap;
+  }
+
+  const typed = typedFieldSchema(field, options);
+  if (typed !== null) {
+    mountTypedField(wrap, field, typed, current, projected, options, handles);
+    setEnabled(wrap, enabled, projected.readOnly);
     return wrap;
   }
 
@@ -265,6 +339,98 @@ function renderField(
   return wrap;
 }
 
+function emitScopedPatch(fieldPointer: string, ops: JsonPatchOp[], options: BlockRenderOptions): void {
+  const scoped = ops.map((op) => ({ ...op, path: scopeFieldPatch(fieldPointer, op.path) }));
+  if (options.onPatch) {
+    options.onPatch(scoped);
+    return;
+  }
+  for (const op of scoped) {
+    if (op.op === "replace" || op.op === "add") {
+      options.onFieldChange(op.path, (op as { value: unknown }).value);
+    }
+  }
+}
+
+/** The schema of a field without a widget, or null when it says nothing about the value's type. */
+function typedFieldSchema(field: AuthoringField, options: BlockRenderOptions): JsonSchema | null {
+  const hasCatalog = options.catalogs?.some((item) => item.id === field.catalog_id && item.entries.length > 0);
+  if (options.schema === undefined || (field.catalog_id && hasCatalog)) return null;
+  let schema: JsonSchema;
+  try {
+    schema = schemaAtPointer(options.schema, field.pointer);
+  } catch {
+    return null;
+  }
+  if (typeof schema !== "object") return null;
+  const kind = classifySchema(schema, "").kind;
+  const isOptionalBlock = [...(schema.anyOf ?? []), ...(schema.oneOf ?? [])].length > 0;
+  if (kind === "unsupported" || kind === "forbidden" || (kind === "json" && !isOptionalBlock)) return null;
+  return field.description ? { ...schema, description: field.description } : schema;
+}
+
+function mountTypedField(
+  wrap: HTMLElement,
+  field: AuthoringField,
+  schema: JsonSchema,
+  current: unknown,
+  projected: ProjectedFieldState,
+  options: BlockRenderOptions,
+  handles: MountedField[]
+): void {
+  const instance = mountFallbackEditor(wrap, {
+    schema: typeof schema === "object" ? { ...schema, title: field.label } : schema,
+    schemaRoot: options.schema,
+    profile: {
+      label: field.label,
+      description: field.description,
+      exposure: field.exposure,
+      catalogId: field.catalog_id,
+      extras: {},
+    },
+    value: current,
+    field: toWidgetFieldState({ ...projected, pointer: field.pointer }),
+    uiState: options.uiState,
+    diagnostics: options.diagnostics,
+    variantChoices: options.variantChoices,
+    compact: options.compact,
+    idScope: idScope(handles),
+    onPatch: (ops) => {
+      emitScopedPatch(field.pointer, ops, options);
+      refreshOverlapping(handles, mounted, options);
+    },
+  });
+  const mounted: MountedField = {
+    pointer: field.pointer,
+    handle: { destroy: () => instance.destroy(), update: (next) => instance.update?.(next) },
+  };
+  handles.push(mounted);
+}
+
+/** Fields mount in a fixed order, so the position names the same field in every render. */
+function idScope(handles: readonly MountedField[]): string {
+  return `field-${handles.length}-`;
+}
+
+/** A page may show a block and also single fields of it; each holds its own copy of the value. */
+function refreshOverlapping(
+  handles: readonly MountedField[],
+  source: MountedField,
+  options: BlockRenderOptions
+): void {
+  if (!options.readDocument) return;
+  const document = options.readDocument();
+  for (const field of handles) {
+    if (field === source || !overlaps(field.pointer, source.pointer)) continue;
+    const value = pointerExists(document, field.pointer) ? resolvePointer(document, field.pointer) : undefined;
+    field.handle.update({ value });
+  }
+}
+
+function overlaps(left: string, right: string): boolean {
+  return left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`);
+}
+
 function fieldSchema(root: JsonSchema | undefined, pointer: string, value: unknown): JsonSchema {
   if (root !== undefined) {
     try {
@@ -287,6 +453,8 @@ function buildControl(
   const id = `authoring-${field.pointer.replace(/[^\w]+/g, "-")}`;
   if (catalog && catalog.entries.length > 0) {
     const resolved = resolveCatalogOptions(catalog, current, { pointer: field.pointer });
+    const schema = fieldSchema(options.schema, field.pointer, current);
+    const markedValues = typeof schema === "object" ? experimentalValues(schema) : [];
     const select = document.createElement("select");
     select.id = id;
     select.setAttribute("data-pointer", field.pointer);
@@ -300,10 +468,13 @@ function buildControl(
       const option = document.createElement("option");
       option.value = stringifyCatalogValue(entry.value);
       const optionState = projectOptionState(options.uiState, field.pointer, entry.value);
+      const experimental =
+        optionState.kind === "experimental" ||
+        catalog.entries.some((item) => item.experimental === true && item.value === entry.value) ||
+        markedValues.some((value) => value === entry.value);
+      const label = experimental ? `${entry.label} (experimental)` : entry.label;
       option.textContent =
-        optionState.kind === "disabled" && optionState.reason
-          ? `${entry.label} — ${optionState.reason}`
-          : entry.label;
+        optionState.kind === "disabled" && optionState.reason ? `${label} — ${optionState.reason}` : label;
       option.disabled = entry.available === false || optionState.kind === "disabled" || !optionState.available;
       if (entry.unknown) option.setAttribute("data-catalog-unknown-option", "");
       option.setAttribute("data-option-item-state", optionState.kind);

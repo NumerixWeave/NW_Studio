@@ -5,6 +5,7 @@
 
 import type { AuthoringPage, AuthoringProfile, AuthoringView, UiStateRef } from "./authoring_types.ts";
 import { evaluateCondition } from "./conditions.ts";
+import type { PageStatus } from "./page_summary.ts";
 
 /** Reserved complete-configuration page. Always appended; never a provider union member. */
 export const COMPLETE_PAGE_ID = "complete";
@@ -24,6 +25,8 @@ export interface PageNavContext {
   detail?: string;
   /** Stored on `data-active-workflow` for shared chrome (workflow id, not label). */
   activeId?: string;
+  /** State of a page as far as it is known; null shows nothing. */
+  statusOf?: (pageId: string) => PageStatus | null;
 }
 
 export function completePageId(usedIds: Iterable<string>): string {
@@ -108,7 +111,7 @@ export function renderPageNav(
   contextEl.setAttribute("data-active-workflow", context.activeId ?? "");
   const eyebrow = document.createElement("p");
   eyebrow.textContent = context.eyebrow ?? "Pages";
-  contextEl.appendChild(eyebrow);
+  if (eyebrow.textContent !== "") contextEl.appendChild(eyebrow);
   const title = document.createElement("strong");
   title.textContent = context.title ?? "Authoring";
   contextEl.appendChild(title);
@@ -124,12 +127,12 @@ export function renderPageNav(
   rail.setAttribute("data-workflow-stepper", "");
   rail.setAttribute("data-page-nav", "");
   rail.setAttribute("aria-label", "Authoring pages");
-  const currentIndex = pages.findIndex((page) => page.id === currentId);
 
   pages.forEach((page, index) => {
     const enabled = page.reachable;
     const isCurrent = page.id === currentId;
-    const isCompleted = currentIndex >= 0 && index < currentIndex && page.kind === "provider";
+    const status = page.kind === "provider" && enabled ? context.statusOf?.(page.id) ?? null : null;
+    const isCompleted = status?.tone === "ok";
     const stepState = isCurrent ? "current" : isCompleted ? "completed" : enabled ? "available" : "locked";
 
     const li = document.createElement("li");
@@ -146,7 +149,7 @@ export function renderPageNav(
     btn.setAttribute("aria-current", isCurrent ? "step" : "false");
     const number = document.createElement("span");
     number.className = "workflow-stepper-number";
-    number.textContent = isCompleted ? "✓" : String(index + 1);
+    number.textContent = isCompleted ? "✓" : status ? "!" : String(index + 1);
     number.setAttribute("aria-hidden", "true");
     btn.appendChild(number);
     const label = document.createElement("span");
@@ -156,9 +159,17 @@ export function renderPageNav(
     label.appendChild(labelText);
     btn.appendChild(label);
 
+    if (status) {
+      li.setAttribute("data-page-status", status.tone);
+      const statusText = document.createElement("small");
+      statusText.className = "workflow-stepper-status";
+      statusText.textContent = status.text;
+      label.appendChild(statusText);
+    }
+
     if (enabled) {
-      if (isCurrent) btn.setAttribute("aria-label", `${page.title}, current step`);
-      else if (isCompleted) btn.setAttribute("aria-label", `${page.title}, completed`);
+      const name = [page.title, isCurrent ? "current step" : "", status?.text ?? ""];
+      btn.setAttribute("aria-label", name.filter((part) => part !== "").join(", "));
       btn.addEventListener("click", () => onSelect(page.id));
     } else {
       const reason = page.disabledReason ?? "not available in the current document";

@@ -25,6 +25,8 @@ import {
   resolveDialogFileFilters,
   type FileFilterDescriptor,
 } from "./file_filters.ts";
+import { refusedFolder } from "./readable_folders.ts";
+import { refusalMessage } from "./run_options.ts";
 import { displayNameFromPath, redactPathString, redactPathsDeep } from "./path_privacy.ts";
 import {
   activeRecord,
@@ -282,7 +284,11 @@ export function createResourceController(
         operationId: operation.id,
         message: redactPathString(String(err)),
       });
-      return fail("inspect-failed", "provider could not inspect the selected resource");
+      const reason = refusalMessage(err);
+      if (refusedFolder(err) !== "") {
+        return fail("inspect-failed", `${reason} Add it in Settings, restart the service and choose the file again.`);
+      }
+      return fail("inspect-failed", `The file could not be read. ${reason}`);
     }
 
     if (!result.ok) {

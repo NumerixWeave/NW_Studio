@@ -5,7 +5,7 @@
  * this module to GET protocol `/api/apps`; nested `/api/apps/{id}/...` is safe.
  */
 
-import { capabilityRequest } from "./capability_client.ts";
+import { capabilityRequest, getNegotiatedProtocol, protocolRangeContains } from "./capability_client.ts";
 import type {
   AppManifest,
   AuthoringProfile,
@@ -15,6 +15,8 @@ import type {
   Template,
 } from "./api.generated.ts";
 import type { AppId } from "./app_catalog.ts";
+
+const WORKFLOWS_SINCE = { major: 1, minor: 2, patch: 0 };
 
 export type SessionRequest = <T>(path: string) => Promise<T>;
 
@@ -33,6 +35,8 @@ export interface AppSession {
   loadTemplates(): Promise<Template[]>;
   loadOperations(): Promise<OperationSpec[]>;
   loadAuthoringProfile(): Promise<AuthoringProfile>;
+  /** Ready setups behind the questions of the guided pages; none before protocol 1.2. */
+  loadWorkflows(): Promise<unknown[]>;
   close(): void;
 }
 
@@ -92,6 +96,12 @@ export function createAppSession(
       const profile = await request<AuthoringProfile>(appPath(appId, "presentation"));
       session.authoringProfile = profile;
       return profile;
+    },
+    async loadWorkflows() {
+      assertOpen();
+      const protocol = getNegotiatedProtocol()?.protocol;
+      if (!protocol || !protocolRangeContains(protocol, WORKFLOWS_SINCE)) return [];
+      return request<unknown[]>(appPath(appId, "workflows"));
     },
     close() {
       closed = true;

@@ -18,15 +18,21 @@ export const fieldGroupFactory: WidgetFactory = {
 };
 
 export function mountFieldGroup(host: HTMLElement, context: WidgetMountContext): WidgetInstance {
-  const schema = objectSchema(context.schema, context.profile.label);
+  const described = objectSchema(context.schema, context.profile.label);
   const collapsed = extraBoolean(context.profile.extras, "collapsed") === true;
-  const fieldset = document.createElement(collapsed ? "details" : "fieldset");
-  fieldset.className = "nw-widget-field-group nw-fieldset";
+  // The editor draws the frame of an object itself, with this title and description.
+  const framed = !collapsed && classifySchema(described, "").kind === "object";
+  const schema =
+    framed && context.profile.description && typeof described === "object"
+      ? { ...described, description: context.profile.description }
+      : described;
+  const fieldset = document.createElement(collapsed ? "details" : framed ? "div" : "fieldset");
+  fieldset.className = framed ? "nw-widget-field-group" : "nw-widget-field-group nw-fieldset";
   if (collapsed) fieldset.setAttribute("data-field-group-collapsed", "");
   const legend = document.createElement(collapsed ? "summary" : "legend");
   legend.textContent = context.profile.label || "Group";
-  fieldset.appendChild(legend);
-  if (context.profile.description) {
+  if (!framed) fieldset.appendChild(legend);
+  if (context.profile.description && !framed) {
     const hint = document.createElement("p");
     hint.className = "nw-field__hint";
     hint.id = `${fieldsetId(context)}-hint`;
@@ -55,7 +61,7 @@ export function mountFieldGroup(host: HTMLElement, context: WidgetMountContext):
 
 function objectSchema(schema: JsonSchema, title: string): JsonSchema {
   const classified = classifySchema(schema, "");
-  if (classified.kind === "object" || classified.kind === "map" || classified.kind === "json") {
+  if (["object", "map", "json", "union"].includes(classified.kind)) {
     if (schema === true || schema === false) return { type: "object", title, additionalProperties: true };
     return { ...(typeof schema === "object" && schema ? schema : {}), title: title || (schema as { title?: string }).title };
   }
@@ -64,5 +70,5 @@ function objectSchema(schema: JsonSchema, title: string): JsonSchema {
 
 function fieldsetId(context: WidgetMountContext): string {
   const pointer = context.field.pointer || "root";
-  return `nw-field-group${pointer.replace(/[^\w]+/g, "-")}`;
+  return `${context.idScope ?? ""}nw-field-group${pointer.replace(/[^\w]+/g, "-")}`;
 }

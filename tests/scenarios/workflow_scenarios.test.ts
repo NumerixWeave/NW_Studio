@@ -845,7 +845,7 @@ describe("always-visible document controls", () => {
     const open = ctrl.root.querySelector<HTMLButtonElement>("[data-open-document]")!;
     expect(open).not.toBeNull();
     expect(open.closest("[data-shell-header]")).not.toBeNull();
-    expect(open.textContent).toBe("Open YAML");
+    expect(open.textContent).toBe("Open");
 
     open.click();
     expect(onOpen).toHaveBeenCalledTimes(1);

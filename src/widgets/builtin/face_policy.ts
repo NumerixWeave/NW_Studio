@@ -8,7 +8,7 @@ import { decorateControl } from "../../ui/components.ts";
 import type { CatalogChoice } from "../../authoring/authoring_types.ts";
 import type { WidgetFactory, WidgetInstance, WidgetMountContext } from "../widget_contract.ts";
 import { extraString } from "../widget_contract.ts";
-import { controlId, setEnabled } from "../widget_host.ts";
+import { widgetControlId, setEnabled } from "../widget_host.ts";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -114,7 +114,7 @@ export function mountFacePolicy(host: HTMLElement, context: WidgetMountContext):
         row.appendChild(faceCell);
         const kindCell = document.createElement("td");
         const kind = document.createElement("select");
-        kind.id = controlId(context.field.pointer, `${field}-${index}-kind`);
+        kind.id = widgetControlId(context, `${field}-${index}-kind`);
         kind.setAttribute("aria-label", `${field} ${face} policy`);
         for (const entry of policyCatalog()?.entries ?? []) {
           const option = document.createElement("option");
@@ -138,7 +138,7 @@ export function mountFacePolicy(host: HTMLElement, context: WidgetMountContext):
         if (Array.isArray(policy[valueProperty])) {
           const input = document.createElement("input");
           input.type = "text";
-          input.id = controlId(context.field.pointer, `${field}-${index}-value`);
+          input.id = widgetControlId(context, `${field}-${index}-value`);
           input.setAttribute("aria-label", `${field} ${face} value`);
           input.value = (policy[valueProperty] as unknown[]).join(", ");
           decorateControl(input);

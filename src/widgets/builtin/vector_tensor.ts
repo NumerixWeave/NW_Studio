@@ -5,7 +5,7 @@ import { classifySchema } from "../../schema/schema_features.ts";
 import type { JsonSchema } from "../../schema/schema_types.ts";
 import type { WidgetFactory, WidgetInstance, WidgetMountContext } from "../widget_contract.ts";
 import { extraArray, extraNumber } from "../widget_contract.ts";
-import { controlId, setEnabled } from "../widget_host.ts";
+import { widgetControlId, setEnabled } from "../widget_host.ts";
 
 export const vectorFactory: WidgetFactory = {
   name: "vector",
@@ -41,7 +41,7 @@ export function mountVectorTensor(
   if (context.profile.description) {
     const hint = document.createElement("p");
     hint.className = "nw-field__hint";
-    hint.id = controlId(context.field.pointer, "hint");
+    hint.id = widgetControlId(context, "hint");
     hint.textContent = context.profile.description;
     wrap.appendChild(hint);
     wrap.setAttribute("aria-describedby", hint.id);
@@ -125,7 +125,7 @@ function numberInput(
   value: number,
   onChange: (value: number) => void
 ): HTMLElement {
-  const id = controlId(context.field.pointer, suffix);
+  const id = widgetControlId(context, suffix);
   const field = document.createElement("div");
   field.className = "nw-field";
   const label = document.createElement("label");

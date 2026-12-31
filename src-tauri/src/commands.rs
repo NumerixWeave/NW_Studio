@@ -104,11 +104,18 @@ pub fn get_backend(state: tauri::State<'_, AppState>) -> Result<BackendInfo, Str
     }
 }
 
+/// Why there is no service, when a start has failed.
+#[tauri::command]
+pub fn launch_failure(state: tauri::State<'_, AppState>) -> Option<crate::LaunchFailure> {
+    state.launch_failure.lock().ok()?.clone()
+}
+
 /// Gracefully stop the sidecar, then rediscover the workspace and spawn a new one.
 #[tauri::command]
 pub async fn restart_backend(app: tauri::AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let _one = state.starting.lock().await;
     let sidecar_opt = {
-        let state = app.state::<AppState>();
         let mut guard = state
             .sidecar
             .lock()
@@ -122,21 +129,9 @@ pub async fn restart_backend(app: tauri::AppHandle) -> Result<(), String> {
         sc.shutdown().await;
     }
 
-    crate::setup_backend(app).await;
+    crate::setup_backend(app.clone()).await;
 
     Ok(())
-}
-
-/// Read a UTF-8 document the user picked in a native open dialog.
-#[tauri::command]
-pub fn read_text_file(path: String) -> Result<String, String> {
-    std::fs::read_to_string(&path).map_err(|err| err.to_string())
-}
-
-/// Write provider-rendered document text to the path the user picked.
-#[tauri::command]
-pub fn write_text_file(path: String, contents: String) -> Result<(), String> {
-    std::fs::write(&path, contents).map_err(|err| err.to_string())
 }
 
 /// Canonicalize `path` and reject anything outside `allowed_roots`.

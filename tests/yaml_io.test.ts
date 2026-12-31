@@ -13,8 +13,6 @@ vi.mock("@tauri-apps/api/event", () => ({
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
-  openYamlDialog,
-  saveYamlDialog,
   getBackend,
   _resetBackendCache,
 } from "../src/tauri.ts";
@@ -58,30 +56,6 @@ function json(body: unknown): Response {
   });
 }
 
-describe("YAML dialog wrappers", () => {
-  beforeEach(() => vi.clearAllMocks());
-
-  it("openYamlDialog filters on .yaml/.yml", async () => {
-    mockOpen.mockResolvedValue(null);
-    await openYamlDialog();
-    const args = mockOpen.mock.calls[0][0] as {
-      filters: { name: string; extensions: string[] }[];
-    };
-    expect(args.filters[0].extensions).toEqual(["yaml", "yml"]);
-  });
-
-  it("saveYamlDialog passes defaultPath and .yaml/.yml filter", async () => {
-    mockSave.mockResolvedValue(null);
-    await saveYamlDialog("demo.yaml");
-    const args = mockSave.mock.calls[0][0] as {
-      defaultPath: string;
-      filters: { name: string; extensions: string[] }[];
-    };
-    expect(args.defaultPath).toBe("demo.yaml");
-    expect(args.filters[0].extensions).toEqual(["yaml", "yml"]);
-  });
-});
-
 describe("handleOpenDocument / handleSaveAs", () => {
   let written: { path: string; contents: string } | null = null;
 
@@ -94,6 +68,8 @@ describe("handleOpenDocument / handleSaveAs", () => {
     document.body.innerHTML = `<span id="header-status"></span><span id="footer-status"></span>`;
     mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
       if (cmd === "get_backend") return FIXED_BACKEND;
+      if (cmd === "pick_document") return mockOpen({});
+      if (cmd === "pick_save_path") return mockSave({ defaultPath: String(args?.name) });
       if (cmd === "read_text_file") return "name: opened-demo\n";
       if (cmd === "write_text_file") {
         written = { path: String(args?.path), contents: String(args?.contents) };

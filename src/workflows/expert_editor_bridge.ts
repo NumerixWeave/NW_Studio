@@ -59,6 +59,7 @@ export interface ExpertEditorOptions {
   diagnostics?: Diagnostic[];
   uiState?: readonly UiStateRef[];
   onPatch?: (ops: JsonPatchOp[]) => void;
+  variantChoices?: Map<string, number>;
 }
 
 export interface ExpertEditorHandle {
@@ -86,8 +87,10 @@ export function mountExpertEditor(
       container,
       diagnostics: opts.diagnostics,
       uiState: opts.uiState,
+      variantChoices: opts.variantChoices,
       onPatch: opts.onPatch,
-      onStateChange: opts.onStateChange
+      // `onPatch` already reports the same edit; a second write would undo removals.
+      onStateChange: opts.onStateChange && !opts.onPatch
         ? (pointer, value) => opts.onStateChange?.(pointer, value as FormStateValue)
         : undefined,
       debounceMs: opts.debounceMs,

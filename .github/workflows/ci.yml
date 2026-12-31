@@ -58,6 +58,9 @@ jobs:
 
   rust:
     name: Cargo
+    env:
+      # Full debug information of all test programs does not fit on the disk of the machine.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

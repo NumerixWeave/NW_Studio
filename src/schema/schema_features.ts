@@ -246,6 +246,8 @@ function splitNullableArms(variants: JsonSchema[]): { variants: JsonSchema[]; nu
 
 function isScalarSchema(schema: JsonSchema): boolean {
   if (schema === true || schema === false) return false;
+  // What a reference stands for is unknown here; the editor resolves it.
+  if (schema.$ref) return false;
   if (schema.properties || schema.prefixItems || schema.oneOf || schema.anyOf) return false;
   if (schema.type === "object" || schema.type === "array") return false;
   if (Array.isArray(schema.type) && (schema.type.includes("object") || schema.type.includes("array"))) {

@@ -20,16 +20,35 @@ import { mountDocumentInspector } from "../inspector/document_tab.ts";
 import type { EvaluationController } from "../platform/evaluation_controller.ts";
 import { createFlowtraceTab } from "./inspector/flowtrace_tab.ts";
 import { createRunTab } from "./inspector/run_tab.ts";
+import { closeTemplatePicker, openTemplatePicker, templateDocument } from "./template_picker.ts";
+import type { SemanticVersion, Template } from "../platform/api.generated.ts";
 import { mountExpertEditor } from "./expert_editor_bridge.ts";
+import { renderExperimentalPanel } from "../schema/experimental_panel.ts";
+import { ANY_TOKEN, OPT_IN_FIELD } from "../schema/experimental.ts";
+import { formatPointer, parsePointer, pointerAncestors } from "../schema/schema_pointer.ts";
 import {
   captureInteractionState,
   restoreInteractionState,
   type InteractionCheckpoint,
 } from "./interaction_state.ts";
+import { answersOf, applySetup, type GuidedWorkflow, type SeedValue } from "../authoring/guided_questions.ts";
+import { fieldIndex } from "../schema/field_index.ts";
+import { anyPosition } from "../authoring/page_fields.ts";
+import { readable } from "../platform/value_summary.ts";
+import { schemaAtPointer } from "../widgets/schema_at_pointer.ts";
+import { changesOf, renderQuestionsPanel } from "./questions_panel.ts";
+import { renderFileNotice, type FileNotice } from "./file_notice.ts";
+import type { CheckPage, CheckPageTools } from "./check_page.ts";
+import type { RunsPage } from "./runs_page.ts";
+import { createRenderHold } from "./render_hold.ts";
+import { createFieldSearch } from "./field_search.ts";
+import { pageOf, pageStatus, pageSummary } from "../authoring/page_summary.ts";
+import { askConfirmation } from "../ui/confirm_dialog.ts";
 import type { AppId } from "../platform/app_catalog.ts";
 import {
   asFormState,
   createDocumentStore,
+  jsonEqual,
   toJsonPointer,
   type DocumentStore,
   type SimulationDocument,
@@ -82,6 +101,8 @@ export interface EngineData {
   authoringProfile?: unknown | null;
   authoringCatalogs?: readonly CatalogChoice[];
   authoringSchema?: JsonSchema | null;
+  /** Ready setups that the questions of a page lead to. */
+  guidedWorkflows?: readonly GuidedWorkflow[];
 }
 
 /** Everything the shell renders, injected rather than fetched. */
@@ -94,6 +115,8 @@ export interface WorkflowShellData {
 export interface WorkflowShellOptions {
   validate?: RenderFormOptions["validate"];
   onOpen?: () => void;
+  /** Example configurations of an application; renders a "New from example" button when set. */
+  loadTemplates?: (appId: AppId) => Promise<readonly Template[]>;
   /** Fired by the Output/Run step's Run button; the shell owns no run pipeline. */
   onRun?: (state: WorkflowAppState) => void;
   onSave?: (state: WorkflowAppState) => void;
@@ -102,18 +125,30 @@ export interface WorkflowShellOptions {
   onRunState?: RunStateListener;
   /** Re-point the app at the folder containing the Python `.venv`; renders a "Locate venv" button when set. */
   onLocateVenv?: () => void;
+  /** Open the settings of the desktop app; renders a "Settings" button when set. */
+  onSettings?: () => void;
   /** Restart the capability service; renders a "Reload sidecar" button when set. */
   onReloadSidecar?: () => void;
   /** The application the shell starts on (first live catalog row when omitted). */
   initialAppId?: AppId | null;
   documentStore?: DocumentStore;
-  /** Confirm discarding a dirty document before an app switch; defaults to `window.confirm`. */
-  confirmDiscard?: () => boolean;
+  /** Fill the "Runs" page; without it there is no such page. */
+  mountRuns?: (host: HTMLElement) => RunsPage;
+  /** Fill the "Check" page; without it there is no such page. */
+  mountCheck?: (host: HTMLElement, tools: CheckPageTools) => CheckPage;
+  /** Where the tools of the shell go; without it the shell shows its own header row. */
+  headerHost?: HTMLElement | null;
+  /** Confirm discarding a dirty document before an app switch; defaults to a dialog in the page. */
+  confirmDiscard?: () => boolean | Promise<boolean>;
   onSessionClose?: () => void;
+  /** The user switched to another application. */
+  onAppSelected?: (appId: AppId) => void;
   knownWidgetIds?: Iterable<string>;
   /** Provider evaluation controller; patch/replace on the store schedules it. */
   evaluation?: EvaluationController;
 }
+
+export type ShellView = "setup" | "check" | "runs";
 
 export interface WorkflowShellController {
   getState: () => WorkflowAppState;
@@ -121,6 +156,22 @@ export interface WorkflowShellController {
   selectEngine: (appId: AppId) => void;
   /** Click a workflow card by id on the choose step (the real picker → reducer path). */
   pickWorkflow: (workflowId: string) => void;
+  /** Switch between the setup of the case and its runs. */
+  showView: (view: ShellView) => void;
+  /** Read the results folder again when the runs are on screen. */
+  refreshRuns: () => void;
+  /** Tell the user about a change of the open file, above the page; null takes it away. */
+  showFileNotice: (notice: FileNotice | null) => void;
+  /** While something else works on the case, the user can look at it but not change it. */
+  setLocked: (locked: boolean) => void;
+  /** Make room beside the page. */
+  collapseInspector: () => void;
+  /** The name of a setting, as the pages show it. */
+  labelOf: (pointer: string) => string;
+  /** The page on screen. */
+  currentView: () => ShellView;
+  /** Show a document that was just opened, on its guided pages when there are any. */
+  presentDocument: () => void;
   /** Move to a rail step; the reducer silently rejects unreachable steps. */
   selectStep: (step: WorkflowStepId) => void;
   setExpertMode: (on: boolean) => void;
@@ -130,7 +181,10 @@ export interface WorkflowShellController {
   setMesh: (facts: MeshFacts) => void;
   /** Replace the whole `formState` with a loaded config (the only YAML-to-state transfer). */
   loadConfig: (config: FormState) => void;
-  syncDocument: (document: SimulationDocument) => void;
+  /** With `keepPlace`, another version of the document on screen does not move the user. */
+  syncDocument: (document: SimulationDocument, keepPlace?: boolean) => void;
+  /** The user is in the middle of typing or clicking. */
+  isTyping: () => boolean;
   getDocument: () => SimulationDocument;
   /** Cancel/isRunning adapter over the process-wide run controller; there is no second pipeline. */
   getRunPane: () => RunPane | null;
@@ -141,6 +195,8 @@ export interface WorkflowShellController {
     warningCount?: number
   ) => void;
   setRunViewState: (run: NoProfileRunViewState, detail?: { exitCode?: number }) => void;
+  /** Stop following the stores; call it before another shell takes the place of this one. */
+  destroy: () => void;
   root: HTMLElement;
 }
 
@@ -163,9 +219,10 @@ export function mountWorkflowShell(
   };
   const initialDoc = documents.getState();
   if (initialDoc.appId == null && appId != null) {
+    state = { ...state, formState: { ...fixedValues(data.engineData[appId]?.authoringSchema), ...state.formState } };
     documents.dispatch({
       type: "replace",
-      document: { ...initialDoc, appId, authored: state.formState },
+      document: withSchemaIdentity({ ...initialDoc, appId, authored: state.formState }),
     });
   } else if (initialDoc.authored && typeof initialDoc.authored === "object") {
     state = {
@@ -181,11 +238,18 @@ export function mountWorkflowShell(
   let validationWarningCount = 0;
   let renderedSurfaceKey: string | null = null;
   let expertSearchQuery = "";
+  let experimentalQuery = "";
+  /** Answers to the questions of the pages; null until the user gives one. */
+  let answers: Record<string, string> | null = null;
+  /** Values that a ready setup filled in; another setup may take their place. */
+  let seeded: readonly SeedValue[] = [];
+  /** Union variants the user picked in the current document. */
+  const variantChoices = new Map<string, number>();
   const interactionBySurface = new Map<string, InteractionCheckpoint>();
   let authoring: InterpretResult | null = null;
   let authoringRuntime: AuthoringRuntime | null = null;
-  applyEngineData(appId);
-  loadAuthoring(appId);
+  applyEngineData(state.appId);
+  loadAuthoring(state.appId);
 
   container.replaceChildren();
   const root = document.createElement("div");
@@ -206,16 +270,6 @@ export function mountWorkflowShell(
 
   const context = document.createElement("div");
   context.className = "workflow-shell-context";
-
-  const contextLabel = document.createElement("span");
-  contextLabel.className = "workflow-shell-context-label";
-  contextLabel.textContent = "Configuration workspace";
-  context.appendChild(contextLabel);
-
-  const contextTitle = document.createElement("strong");
-  contextTitle.className = "workflow-shell-context-title";
-  contextTitle.textContent = "Guided workflow";
-  context.appendChild(contextTitle);
 
   // `SimConfig.name` is required but no curated step exposes it. The field lives
   // in the header, which render() never rebuilds, so typing is never reset.
@@ -242,29 +296,70 @@ export function mountWorkflowShell(
   context.appendChild(nameField);
   header.appendChild(context);
 
+  const viewButtons = new Map<ShellView, HTMLButtonElement>();
+  let runsPage: RunsPage | null = null;
+  let checkPage: CheckPage | null = null;
+  if (opts.mountRuns || opts.mountCheck) {
+    const views = document.createElement("div");
+    views.className = "engine-switch workflow-shell-views";
+    views.setAttribute("role", "group");
+    views.setAttribute("aria-label", "Page");
+    for (const [view, text] of [["setup", "Set up"], ["check", "Check"], ["runs", "Runs"]] as const) {
+      if (!hasView(view)) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "engine-switch-option";
+      button.setAttribute("data-shell-view", view);
+      button.setAttribute("aria-pressed", String(view === "setup"));
+      button.textContent = text;
+      button.addEventListener("click", () => showView(view));
+      viewButtons.set(view, button);
+      views.appendChild(button);
+    }
+    header.appendChild(views);
+  }
+
   const headerTools = document.createElement("div");
   headerTools.className = "workflow-shell-header-tools";
 
-  if (opts.onOpen) {
+  if (opts.onOpen || opts.loadTemplates) {
     const documentTools = document.createElement("div");
     documentTools.className = "workflow-shell-document-tools";
     documentTools.setAttribute("data-shell-document-tools", "");
-    const open = document.createElement("button");
-    open.type = "button";
-    open.className = "workflow-shell-header-button";
-    open.setAttribute("data-open-document", "");
-    open.textContent = "Open YAML";
-    open.title = "Open an existing YAML configuration";
-    open.addEventListener("click", () => opts.onOpen?.());
-    documentTools.appendChild(open);
+    if (opts.onOpen) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "workflow-shell-header-button";
+      open.setAttribute("data-open-document", "");
+      open.textContent = "Open";
+      open.title = "Open an existing YAML configuration";
+      open.addEventListener("click", () => opts.onOpen?.());
+      documentTools.appendChild(open);
+    }
+    if (opts.loadTemplates) {
+      const load = opts.loadTemplates;
+      const example = document.createElement("button");
+      example.type = "button";
+      example.className = "workflow-shell-header-button";
+      example.setAttribute("data-new-from-example", "");
+      example.textContent = "Examples";
+      example.title = "Start from an example configuration of this application";
+      example.addEventListener("click", () => {
+        const app = state.appId;
+        if (app === null) return;
+        openTemplatePicker(root, { load: () => load(app), onPick: (template) => startFromTemplate(app, template) });
+      });
+      documentTools.appendChild(example);
+    }
     headerTools.appendChild(documentTools);
   }
 
-  if (opts.onLocateVenv || opts.onReloadSidecar) {
+  // With a settings dialog, the tools for the Python environment are in there.
+  if (opts.onLocateVenv || opts.onReloadSidecar || opts.onSettings) {
     const envTools = document.createElement("div");
     envTools.className = "workflow-shell-env-tools";
     envTools.setAttribute("data-shell-env-tools", "");
-    if (opts.onLocateVenv) {
+    if (opts.onLocateVenv && !opts.onSettings) {
       const locate = document.createElement("button");
       locate.type = "button";
       locate.className = "workflow-shell-header-button";
@@ -274,7 +369,7 @@ export function mountWorkflowShell(
       locate.addEventListener("click", () => opts.onLocateVenv?.());
       envTools.appendChild(locate);
     }
-    if (opts.onReloadSidecar) {
+    if (opts.onReloadSidecar && !opts.onSettings) {
       const reload = document.createElement("button");
       reload.type = "button";
       reload.className = "workflow-shell-header-button";
@@ -283,6 +378,16 @@ export function mountWorkflowShell(
       reload.title = "Restart the Python backend";
       reload.addEventListener("click", () => opts.onReloadSidecar?.());
       envTools.appendChild(reload);
+    }
+    if (opts.onSettings) {
+      const settings = document.createElement("button");
+      settings.type = "button";
+      settings.className = "workflow-shell-header-button";
+      settings.setAttribute("data-open-settings", "");
+      settings.textContent = "Settings";
+      settings.title = "Results folder and Python environment";
+      settings.addEventListener("click", () => opts.onSettings?.());
+      envTools.appendChild(settings);
     }
     headerTools.appendChild(envTools);
   }
@@ -296,7 +401,11 @@ export function mountWorkflowShell(
   expertToggle.className = "workflow-shell-expert-toggle";
   expertToggle.setAttribute("data-expert-toggle", "");
   expertToggle.textContent = "Expert editor";
-  expertToggle.addEventListener("click", () => setExpertMode(!state.expertMode));
+  expertToggle.addEventListener("click", () => {
+    const hidden = currentView() !== "setup";
+    showView("setup");
+    if (!hidden || !state.expertMode) setExpertMode(!state.expertMode);
+  });
   headerTools.appendChild(expertToggle);
 
   const inspectorToggle = document.createElement("button");
@@ -319,17 +428,25 @@ export function mountWorkflowShell(
   });
   headerTools.appendChild(inspectorToggle);
   header.appendChild(headerTools);
-  root.appendChild(header);
+  if (opts.headerHost) {
+    opts.headerHost.replaceChildren(header);
+    // It has to come before the tools it lets a keyboard user skip.
+    opts.headerHost.closest("#app-shell")?.prepend(skipLink);
+  }
+  else root.appendChild(header);
 
   const body = document.createElement("div");
   body.className = "workflow-shell-body";
   body.setAttribute("data-shell-body", "");
 
   const stepperHost = document.createElement("nav");
-  stepperHost.className = "workflow-shell-rail";
+  const rail = document.createElement("div");
+  rail.className = "workflow-shell-rail";
+  const fieldSearch = createFieldSearch({ schema: activeSchema, onPick: goToField });
+  rail.append(fieldSearch.root, stepperHost);
   stepperHost.setAttribute("data-shell-stepper", "");
   stepperHost.setAttribute("aria-label", "Configuration workflow");
-  body.appendChild(stepperHost);
+  body.appendChild(rail);
 
   const stepHost: StepHost = document.createElement("main");
   stepHost.className = "workflow-shell-step";
@@ -337,8 +454,12 @@ export function mountWorkflowShell(
   stepHost.tabIndex = -1;
   stepHost.setAttribute("data-shell-step", "");
   stepHost.setAttribute("aria-label", "Workflow configuration");
-  skipLink.addEventListener("click", () => stepHost.focus());
+  skipLink.addEventListener("click", () => {
+    if (currentView() === "setup") stepHost.focus();
+    else (currentView() === "runs" ? runsHost : checkHost).focus();
+  });
   body.appendChild(stepHost);
+  const redraw = createRenderHold(stepHost, () => render());
 
   const inspectorHost = document.createElement("aside");
   inspectorHost.className = "workflow-shell-inspector";
@@ -416,17 +537,38 @@ export function mountWorkflowShell(
   });
   body.appendChild(inspectorResizer);
 
-  root.appendChild(body);
+  const noticeHost = document.createElement("div");
+  noticeHost.hidden = true;
+  root.append(noticeHost, body);
+  const runsHost = document.createElement("div");
+  runsHost.className = "workflow-shell-runs";
+  runsHost.hidden = true;
+  runsHost.tabIndex = -1;
+  runsHost.setAttribute("role", "main");
+  runsHost.setAttribute("aria-label", "Runs");
+  const checkHost = document.createElement("div");
+  checkHost.className = "workflow-shell-runs";
+  checkHost.hidden = true;
+  checkHost.tabIndex = -1;
+  checkHost.setAttribute("role", "main");
+  checkHost.setAttribute("aria-label", "Check of the case");
+  root.append(checkHost, runsHost);
   container.appendChild(root);
 
   // Inspector panes carry document listeners, so they mount exactly once.
+  let inspectorTabs: ReturnType<typeof renderInspectorTabs> | null = null;
   const runTab = createRunTab({
     onState: (runState, detail) => {
+      // The tab reports a run that is older than this shell while the tabs are being built.
+      if (inspectorTabs === null) {
+        outputRunRuntime = { ...outputRunRuntime, run: runState, exitCode: detail?.exitCode };
+        return;
+      }
       setRunViewState(runState, detail);
       opts.onRunState?.(runState, detail);
     },
   });
-  const inspectorTabs = renderInspectorTabs(
+  inspectorTabs = renderInspectorTabs(
     [
       createIssuesTab({
         formRoot: stepHost,
@@ -444,6 +586,7 @@ export function mountWorkflowShell(
       formRoot: stepHost,
       store: documents,
       evaluation: opts.evaluation,
+      onReveal: goToField,
     });
   }
   if (yamlPanel) {
@@ -451,10 +594,14 @@ export function mountWorkflowShell(
       getDocument: () => documents.getState(),
     });
   }
-  getResourceController()?.store.subscribe(() => {
-    if (authoringRuntime) render();
+  const stopResources = getResourceController()?.store.subscribe(() => {
+    if (authoringRuntime) redraw.request();
   });
-  opts.evaluation?.subscribe((snapshot) => {
+  const stopOutdated = opts.evaluation?.onOutdated(() => {
+    clearStatus();
+    checkPage?.changed();
+  });
+  const stopEvaluation = opts.evaluation?.subscribe((snapshot) => {
     pullEvaluation(snapshot.document);
     const errorCount = snapshot.diagnostics.filter((item) => item.severity === "error").length;
     const warningCount = snapshot.diagnostics.filter((item) => item.severity === "warning").length;
@@ -464,7 +611,7 @@ export function mountWorkflowShell(
       undefined,
       warningCount
     );
-    render();
+    redraw.request();
   });
 
   function applyEngineData(id: AppId | null): void {
@@ -483,6 +630,7 @@ export function mountWorkflowShell(
 
   function loadAuthoring(id: AppId | null): void {
     authoring = null;
+    authoringRuntime?.destroy();
     authoringRuntime = null;
     if (id == null) return;
     const raw = data.engineData[id]?.authoringProfile;
@@ -500,6 +648,8 @@ export function mountWorkflowShell(
       knownWidgets,
       catalogs: data.engineData[id]?.authoringCatalogs,
       schema: data.engineData[id]?.authoringSchema ?? undefined,
+      variantChoices,
+      compact: true,
       onOpenComplete: () => setExpertMode(true),
       onAction: handleAuthoringAction,
     });
@@ -545,6 +695,9 @@ export function mountWorkflowShell(
   }
 
   function render(): void {
+    redraw.drawn();
+    // Guided fields write to the document store only.
+    if (authoring) pullEvaluation(documents.getState());
     const nextSurfaceKey = surfaceKey();
     if (renderedSurfaceKey !== null) {
       interactionBySurface.set(
@@ -559,16 +712,18 @@ export function mountWorkflowShell(
       const pages = authoringNavPages();
       const current = state.expertMode ? authoring.completePageId : state.currentStep;
       renderPageNav(pages, current, stepperHost, (step) => selectStep(step), {
-        eyebrow: authoring.ok ? "Authoring" : "Complete configuration",
+        eyebrow: authoring.ok ? "" : "Complete configuration",
         title: authoring.ok ? authoring.view.title : "Profile unavailable",
         detail: authoring.ok ? undefined : authoring.fatal.message,
         activeId: authoring.ok ? authoring.view.id : "",
+        statusOf: statusOfPage,
       });
     } else {
       renderStepper(state, stepperHost, (step) => selectStep(step));
     }
 
     expertToggle.setAttribute("aria-pressed", String(state.expertMode));
+    fieldSearch.root.hidden = activeSchema() === null;
 
     stepHost.replaceChildren();
     if (state.engines.length === 0) {
@@ -592,6 +747,247 @@ export function mountWorkflowShell(
     return state.expertMode
       ? `expert:${state.appId}`
       : `guided:${state.appId}:${state.currentStep}`;
+  }
+
+  function activeSchema(): JsonSchema | null {
+    return state.appId == null ? null : data.engineData[state.appId]?.authoringSchema ?? null;
+  }
+
+  function providerPage(id: string) {
+    return authoring?.ok ? authoring.view.pages.find((page) => page.id === id) : undefined;
+  }
+
+  function statusOfPage(id: string) {
+    const page = providerPage(id);
+    return authoring?.ok && page ? pageStatus(authoring.view.pages, page, documents.getState()) : null;
+  }
+
+  /** The other pages as one line each, around the open page, so that the whole setup is in view. */
+  function renderClosedPages(host: HTMLElement): void {
+    const pages = authoringNavPages().filter((page) => page.kind === "provider" && page.reachable);
+    const open = pages.findIndex((page) => page.id === state.currentStep);
+    if (open < 0) return;
+    const rows = pages.map((page) => closedPage(page.id, page.title));
+    host.prepend(...rows.slice(0, open));
+    host.append(...rows.slice(open + 1));
+  }
+
+  function closedPage(id: string, titleText: string): HTMLElement {
+    const page = providerPage(id);
+    const row = document.createElement("section");
+    row.className = "authoring-closed-page";
+    row.setAttribute("data-closed-page", id);
+    const title = document.createElement("h2");
+    title.textContent = titleText;
+    const summary = document.createElement("p");
+    if (page) summary.textContent = pageSummary(page, documents.getState().authored, activeSchema() ?? undefined);
+    const change = document.createElement("button");
+    change.type = "button";
+    change.className = "nw-button nw-button--quiet nw-button--small";
+    change.textContent = "Change";
+    change.setAttribute("aria-label", `Change ${titleText}`);
+    change.addEventListener("click", () => {
+      selectStep(id);
+      stepHost.querySelector<HTMLElement>("[data-authoring-page]")?.scrollIntoView?.({ block: "start" });
+      stepHost.focus({ preventScroll: true });
+    });
+    row.append(title, summary);
+    const status = statusOfPage(id);
+    const mark = document.createElement("span");
+    mark.className = "authoring-closed-page__status";
+    if (status) mark.setAttribute("data-page-status", status.tone);
+    mark.textContent = status?.text ?? "";
+    row.append(mark, change);
+    return row;
+  }
+
+  /** An edit makes the shown states out of date before the page is drawn again. */
+  function clearStatus(): void {
+    for (const item of root.querySelectorAll<HTMLElement>("[data-page-status]")) item.removeAttribute("data-page-status");
+    for (const text of root.querySelectorAll(".authoring-closed-page__status, .workflow-stepper-status")) {
+      text.textContent = "";
+    }
+    for (const item of stepperHost.querySelectorAll<HTMLElement>("[data-page-kind='provider']")) {
+      if (item.getAttribute("data-step-state") === "completed") item.setAttribute("data-step-state", "available");
+      const number = item.querySelector(".workflow-stepper-number");
+      if (number) number.textContent = String(Array.from(item.parentElement?.children ?? []).indexOf(item) + 1);
+      const button = item.querySelector("button");
+      const title = item.querySelector(".workflow-stepper-label > span")?.textContent ?? "";
+      if (button && !button.disabled) {
+        button.setAttribute("aria-label", item.hasAttribute("data-current") ? `${title}, current step` : title);
+      }
+    }
+  }
+
+  /** Go to a field on its guided page, or in the complete editor when no page shows it. */
+  function goToField(pointer: string): void {
+    const concrete = concretePointer(pointer);
+    const page = authoring?.ok ? pageOf(authoring.view.pages, concrete) : undefined;
+    const reachable = page && authoringNavPages().some((item) => item.id === page.id && item.reachable);
+    if (page && reachable) {
+      if (state.expertMode || state.currentStep !== page.id) selectStep(page.id);
+      if (focusField(stepHost, concrete, true)) return;
+      const whole = Array.from(stepHost.querySelectorAll<HTMLElement>("[data-authoring-field]")).find(
+        (field) => field.getAttribute("data-authoring-field") === concrete
+      );
+      if (whole) {
+        whole.scrollIntoView?.({ block: "start" });
+        const button = whole.querySelector<HTMLElement>("[data-toggle-card]:not([hidden]), input, select, [data-add-card]");
+        button?.focus({ preventScroll: true });
+        return;
+      }
+    }
+    revealField(pointer);
+  }
+
+  function concretePointer(pointer: string): string {
+    return formatPointer(parsePointer(pointer).map((token) => (token === ANY_TOKEN ? "0" : token)));
+  }
+
+  function renderQuestions(host: HTMLElement, outdated = false): void {
+    const page = providerPage(state.currentStep);
+    const workflows = state.appId === null ? [] : data.engineData[state.appId]?.guidedWorkflows ?? [];
+    const header = host.querySelector(".authoring-page-header");
+    if (!page || page.questions.length === 0 || workflows.length === 0 || !header) return;
+    const authored = documents.getState().authored;
+    const current = answers ?? answersOf(authored, workflows, defaultAt);
+    host.querySelector("[data-guided-questions]")?.remove();
+    header.after(
+      renderQuestionsPanel({
+        questions: page.questions,
+        workflows,
+        unmatched: page.questions_unmatched,
+        answers: current,
+        document: authored,
+        defaultAt,
+        earlier: seeded,
+        outdated,
+        labelOf: fieldName,
+        onAnswer: (question, option) => {
+          answers = { ...current, [question]: option };
+          render();
+        },
+        onApply: (workflow, changes) => {
+          answers = current;
+          applyGuidedSetup(host, workflow, changes);
+        },
+      })
+    );
+  }
+
+  /** The user may have edited fields after the panel was drawn; those edits must not get lost. */
+  function applyGuidedSetup(host: HTMLElement, workflow: GuidedWorkflow, changes: string): void {
+    let result: ReturnType<typeof applySetup> | null = null;
+    try {
+      result = applySetup(documents.getState().authored, workflow, defaultAt, seeded);
+    } catch {
+      /* The panel says why when it is drawn again. */
+    }
+    if (result === null || changesOf(result) !== changes) {
+      renderQuestions(host, true);
+    } else {
+      seeded = result.seeded;
+      // Fields that the setup fills in come into view.
+      authoringRuntime?.resetCompactView();
+      commitAuthored(result.document as FormState);
+      render();
+    }
+    stepHost.querySelector<HTMLElement>("[data-question-outcome]")?.focus();
+  }
+
+  function defaultAt(pointer: string): unknown {
+    const schema = activeSchema();
+    if (schema === null) return undefined;
+    try {
+      const at = schemaAtPointer(schema, pointer);
+      return typeof at === "object" ? at.default : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  const checkTools: CheckPageTools = {
+    placeOf(pointer) {
+      const page = authoring?.ok ? pageOf(authoring.view.pages, pointer) : undefined;
+      return page ? `${page.title}: ${fieldName(pointer)}` : fieldName(pointer);
+    },
+    goToField(pointer) {
+      showView("setup");
+      goToField(pointer);
+    },
+    showRunOptions() {
+      showView("setup");
+      if (root.getAttribute("data-inspector-collapsed") === "true") inspectorToggle.click();
+      inspectorTabs?.select("run");
+      inspectorHost.querySelector<HTMLElement>("[data-run-options] select, [data-run-options] input")?.focus();
+    },
+    patch(ops) {
+      documents.dispatch({ type: "patch", ops });
+      pullEvaluation(documents.getState());
+      render();
+    },
+  };
+
+  function fieldName(pointer: string): string {
+    const position = /^(.+)\/(\d+)$/.exec(pointer);
+    if (position) return `${fieldName(position[1]!)} ${Number(position[2]) + 1}`;
+    const wanted = anyPosition(pointer);
+    const entry = fieldIndex(activeSchema() ?? {}).find((item) => anyPosition(item.pointer) === wanted);
+    const tokens = parsePointer(pointer);
+    const name = entry?.label ?? readable(tokens[tokens.length - 1] ?? "");
+    const block = tokens[tokens.length - 2];
+    return block === undefined ? name : `${name} (${readable(block)})`;
+  }
+
+  function appendExperimentalPanel(host: HTMLElement): void {
+    const schema = activeSchema();
+    if (schema === null) return;
+    const panel = renderExperimentalPanel({
+      schema,
+      document: documents.getState().authored,
+      query: experimentalQuery,
+      onQuery: (query) => {
+        experimentalQuery = query;
+      },
+      onAllow: (allowed) => {
+        applyAuthoredPatch(`/${OPT_IN_FIELD}`, allowed ? true : undefined, allowed ? "replace" : "remove");
+        render();
+      },
+      onShow: revealField,
+    });
+    if (panel) host.appendChild(panel);
+  }
+
+  /** Open the complete editor at a field, or at the closest block around it that is present. */
+  function revealField(pointer: string): void {
+    expertSearchQuery = "";
+    setExpertMode(true);
+    const form = stepHost.querySelector<HTMLElement>("[data-expert-form]");
+    if (form) focusField(form, concretePointer(pointer));
+  }
+
+  /** Focus a field, or the closest block around it unless `exact`, and open the sections it is in. */
+  function focusField(form: HTMLElement, concrete: string, exact = false): boolean {
+    const controls = Array.from(form.querySelectorAll<HTMLElement>("[data-pointer]"));
+    for (const candidate of exact ? [concrete] : pointerAncestors(concrete)) {
+      const found = controls.find((control) => control.getAttribute("data-pointer") === candidate);
+      if (candidate === "" || !found) continue;
+      for (let node: HTMLElement | null = found; node && node !== form; node = node.parentElement) {
+        if (node.hidden && node.matches(".nw-widget-cards__content")) {
+          node.parentElement?.querySelector<HTMLElement>(":scope > header [data-toggle-card]")?.click();
+        }
+        node.hidden = false;
+        if (node instanceof HTMLDetailsElement) node.open = true;
+      }
+      const target = found.matches("input, select, textarea, button")
+        ? found
+        : found.querySelector<HTMLElement>("input, select, textarea") ?? found;
+      if (target === found && !found.hasAttribute("tabindex") && found.matches("fieldset")) found.tabIndex = -1;
+      found.scrollIntoView?.({ block: "center" });
+      target.focus({ preventScroll: true });
+      return true;
+    }
+    return false;
   }
 
   function renderExpertEditor(host: HTMLElement): void {
@@ -646,6 +1042,7 @@ export function mountWorkflowShell(
       ? `Expert edits write directly to the active configuration and may override values initially set by ${activeWorkflow.title}. Validate before running.`
       : "Expert edits write directly to the active configuration. Validate before running.";
     wrap.appendChild(warning);
+    appendExperimentalPanel(wrap);
 
     const tools = document.createElement("div");
     tools.className = "expert-editor-tools";
@@ -675,6 +1072,7 @@ export function mountWorkflowShell(
       onStateChange: (path, value) => applyAuthoredPatch(toJsonPointer(path), value),
       diagnostics: documents.getState().diagnostics,
       uiState: documents.getState().uiState,
+      variantChoices,
       onPatch: (ops) => {
         documents.dispatch({ type: "patch", ops });
         pullEvaluation(documents.getState());
@@ -684,13 +1082,14 @@ export function mountWorkflowShell(
 
     const applySearch = (): void => {
       expertSearchQuery = search.value.trim().toLowerCase();
-      const sections = Array.from(formHost.children).filter(
-        (child): child is HTMLElement => child instanceof HTMLElement
-      );
+      const sections = searchableSections(formHost);
       let visible = 0;
       for (const section of sections) {
         const haystack = [
           section.getAttribute("data-group-path") ?? "",
+          ...Array.from(section.querySelectorAll("[data-pointer]"), (control) =>
+            (control.getAttribute("data-pointer") ?? "").slice(1).replace(/\//g, ".")
+          ),
           section.textContent ?? "",
         ]
           .join(" ")
@@ -702,6 +1101,14 @@ export function mountWorkflowShell(
     };
     search.addEventListener("input", applySearch);
     applySearch();
+  }
+
+  /** The top-level entries of the form; the schema editor wraps them in one root block. */
+  function searchableSections(formHost: HTMLElement): HTMLElement[] {
+    const root = formHost.querySelector<HTMLElement>(":scope > fieldset[data-schema-kind='object']");
+    return Array.from((root ?? formHost).children).filter(
+      (child): child is HTMLElement => child instanceof HTMLElement && child.tagName !== "LEGEND"
+    );
   }
 
   function decorateExpertPaths(formHost: HTMLElement): void {
@@ -789,6 +1196,9 @@ export function mountWorkflowShell(
       }
       authoringRuntime.selectPage(state.currentStep);
       authoringRuntime.render(host);
+      renderQuestions(host);
+      renderClosedPages(host);
+      appendExperimentalPanel(host);
       const first = authoringNavPages().find((page) => page.kind === "provider");
       if (first && state.currentStep === first.id && state.workflows) {
         const pickerHost = document.createElement("div");
@@ -823,23 +1233,110 @@ export function mountWorkflowShell(
     }, outputRunRuntime);
   }
 
+  /** A document needs the provider's schema identity before it can be evaluated, saved or run. */
+  function withSchemaIdentity(document: SimulationDocument): SimulationDocument {
+    if (document.appId === null || document.schemaId !== "") return document;
+    const profile = data.engineData[document.appId]?.authoringProfile as
+      | { document_schema?: { schema_id?: unknown; version?: unknown } }
+      | null
+      | undefined;
+    const identity = profile?.document_schema;
+    if (typeof identity?.schema_id !== "string") return document;
+    return {
+      ...document,
+      schemaId: identity.schema_id,
+      schemaVersion: (identity.version as SemanticVersion | undefined) ?? document.schemaVersion,
+    };
+  }
+
+  /** Go on at once when nothing would be lost, otherwise after the user has agreed. */
+  function whenDiscardable(question: string, proceed: () => void): void {
+    if (!state.dirty && !documents.getState().dirty) {
+      proceed();
+      return;
+    }
+    const answer = opts.confirmDiscard ? opts.confirmDiscard() : askConfirmation(question, "Discard changes");
+    if (typeof answer === "boolean") {
+      if (answer) proceed();
+      return;
+    }
+    const asked = documents.getState();
+    void answer.then((agreed) => {
+      // The answer is about the document that was open when the question appeared.
+      const now = documents.getState();
+      if (agreed && now.appId === asked.appId && jsonEqual(now.authored, asked.authored)) proceed();
+    });
+  }
+
+  /** Forget what belongs to the values on screen, but not where the user is. */
+  function keepPlaceOnly(): void {
+    const place = captureInteractionState(stepHost);
+    // The control shows the new value, not the text typed for the old one.
+    if (place.focus) place.focus.text = null;
+    variantChoices.clear();
+    answers = null;
+    seeded = [];
+    interactionBySurface.clear();
+    renderedSurfaceKey = null;
+    interactionBySurface.set(surfaceKey(), place);
+  }
+
+  /** Forget what belongs to the document on screen: typed text, focus, filters and chosen variants. */
+  function forgetDocumentView(): void {
+    variantChoices.clear();
+    interactionBySurface.clear();
+    renderedSurfaceKey = null;
+    expertSearchQuery = "";
+    experimentalQuery = "";
+    answers = null;
+    seeded = [];
+    showFileNotice(null);
+    authoringRuntime?.resetCompactView();
+    fieldSearch.reset();
+    // Another document is there to be looked at.
+    showView("setup");
+  }
+
+  function startFromTemplate(id: AppId, template: Template): void {
+    // The list of examples can stay open while the user switches to another application.
+    if (state.appId !== id || templateDocument(template) === undefined) return;
+    whenDiscardable("Discard unsaved changes and start from the example?", () => openTemplate(id, template));
+  }
+
+  function openTemplate(id: AppId, template: Template): void {
+    documents.dispatch({ type: "close" });
+    // The first is where the file is; the second is its name in a checkout of NumerixWeave.
+    const path = template["source_file"] ?? template["source_path"];
+    syncDocument(
+      withSchemaIdentity({
+        ...documents.getState(),
+        appId: id,
+        authored: templateDocument(template),
+        // Files that the example names are found relative to where it is kept.
+        source: typeof path === "string" ? { format: "yaml", path, sha256: "", byte_length: null } : null,
+      })
+    );
+  }
+
   function selectEngine(id: AppId): void {
     if (id === state.appId) return;
-    if (state.dirty || documents.getState().dirty) {
-      const ok =
-        opts.confirmDiscard?.() ??
-        window.confirm("Discard unsaved changes and switch application?");
-      if (!ok) return;
-    }
+    whenDiscardable("Discard unsaved changes and switch application?", () => openApplication(id));
+  }
+
+  function openApplication(id: AppId): void {
+    forgetDocumentView();
+    closeTemplatePicker(root);
     documents.dispatch({ type: "close" });
     opts.onSessionClose?.();
     state = reduce(state, { type: "SELECT_ENGINE", appId: id });
     applyEngineData(id);
+    state = { ...state, formState: fixedValues(data.engineData[id]?.authoringSchema) };
     documents.dispatch({
       type: "replace",
-      document: { ...documents.getState(), appId: id, authored: {} },
+      document: withSchemaIdentity({ ...documents.getState(), appId: id, authored: state.formState }),
     });
     loadAuthoring(id);
+    opts.onAppSelected?.(id);
     render();
   }
 
@@ -856,11 +1353,42 @@ export function mountWorkflowShell(
     if (found) applyWorkflowCard(found);
   }
 
+  function showFileNotice(notice: FileNotice | null): void {
+    noticeHost.replaceChildren(...(notice ? [renderFileNotice(notice, fieldName)] : []));
+    noticeHost.hidden = notice === null;
+  }
+
+  function showView(view: ShellView): void {
+    if (!hasView(view)) return;
+    body.hidden = view !== "setup";
+    runsHost.hidden = view !== "runs";
+    checkHost.hidden = view !== "check";
+    root.setAttribute("data-shell-page", view);
+    for (const [name, button] of viewButtons) button.setAttribute("aria-pressed", String(name === view));
+    if (view === "runs" && opts.mountRuns) {
+      runsPage ??= opts.mountRuns(runsHost);
+      void runsPage.refresh();
+    } else if (view === "check" && opts.mountCheck) {
+      checkPage ??= opts.mountCheck(checkHost, checkTools);
+      checkPage.refresh();
+    }
+  }
+
+  function hasView(view: ShellView): boolean {
+    return view === "setup" || (view === "runs" ? opts.mountRuns : opts.mountCheck) !== undefined;
+  }
+
+  function currentView(): ShellView {
+    if (!runsHost.hidden) return "runs";
+    return checkHost.hidden ? "setup" : "check";
+  }
+
   function selectStep(step: WorkflowStepId): void {
     if (authoring && authoringRuntime) {
       const nav = authoringNavPages().find((item) => item.id === step);
       if (!nav || !nav.reachable) return;
       if (!authoringRuntime.selectPage(step)) return;
+      if (step !== state.currentStep) authoringRuntime.resetCompactView();
       const page = authoringRuntime.pages.find((item) => item.id === step);
       state = {
         ...reduce(state, { type: "SET_EXPERT_MODE", expertMode: page?.kind === "complete" }),
@@ -877,6 +1405,7 @@ export function mountWorkflowShell(
   }
 
   function setExpertMode(on: boolean): void {
+    authoringRuntime?.resetCompactView();
     state = reduce(state, { type: "SET_EXPERT_MODE", expertMode: on });
     if (authoring && authoringRuntime) {
       if (on) {
@@ -906,15 +1435,23 @@ export function mountWorkflowShell(
 
   function loadConfig(config: FormState): void {
     const next = JSON.parse(JSON.stringify(config)) as FormState;
+    forgetDocumentView();
     commitAuthored(next, { dirty: true });
     render();
   }
 
-  function syncDocument(document: SimulationDocument): void {
+  function syncDocument(document: SimulationDocument, keepPlace = false): void {
     const previousAppId = state.appId;
+    // Save and Run hand back the same content, and the user goes on where they were.
+    const shown = documents.getState();
+    if (document.appId !== shown.appId || !jsonEqual(document.authored, shown.authored)) {
+      if (keepPlace && document.appId === shown.appId) keepPlaceOnly();
+      else forgetDocumentView();
+    }
     documents.dispatch({ type: "replace", document });
     const doc = documents.getState();
     if (doc.appId && doc.appId !== previousAppId) {
+      closeTemplatePicker(root);
       state = reduce(state, { type: "SELECT_ENGINE", appId: doc.appId });
       applyEngineData(doc.appId);
       loadAuthoring(doc.appId);
@@ -1120,7 +1657,7 @@ export function mountWorkflowShell(
   }
 
   function syncValidationBadge(): void {
-    inspectorTabs.setBadge(
+    inspectorTabs?.setBadge(
       "issues",
       validationBadge(
         outputRunRuntime.validation,
@@ -1138,25 +1675,62 @@ export function mountWorkflowShell(
       failed: { text: "!", label: "run failed", tone: "danger" },
       cancelled: { text: "×", label: "run cancelled", tone: "warning" },
     };
-    inspectorTabs.setBadge("run", badges[outputRunRuntime.run] ?? null);
+    inspectorTabs?.setBadge("run", badges[outputRunRuntime.run] ?? null);
   }
 
+  syncRunBadge();
   render();
 
   return {
     getState: () => state,
     selectEngine,
     pickWorkflow,
+    showView,
+    setLocked(locked) {
+      const tools = headerTools.querySelector("[data-shell-document-tools]");
+      for (const part of [context, tools, engineSwitchHost, noticeHost, stepHost, inspectorHost, checkHost]) {
+        part?.toggleAttribute("inert", locked);
+      }
+      // The list of examples stays open beside the page, and an example replaces the case.
+      if (locked) closeTemplatePicker(root);
+    },
+    collapseInspector() {
+      if (root.getAttribute("data-inspector-collapsed") !== "true") inspectorToggle.click();
+    },
+    labelOf: fieldName,
+    refreshRuns: () => {
+      if (!runsHost.hidden) void runsPage?.refresh();
+    },
+    showFileNotice,
+    currentView,
+    presentDocument() {
+      const guided = authoring !== null ? authoring.ok : (state.workflows?.workflows.length ?? 0) > 0;
+      setExpertMode(!guided);
+      showView("setup");
+    },
     selectStep,
     setExpertMode,
     setFormValue,
     setMesh,
     loadConfig,
     syncDocument,
+    isTyping: () => redraw.held(),
     getDocument: () => documents.getState(),
     getRunPane: () => runTab.getPane(),
     setValidationState,
     setRunViewState,
+    destroy: () => {
+      redraw.destroy();
+      stopResources?.();
+      stopEvaluation?.();
+      stopOutdated?.();
+      runTab.destroy();
+      header.remove();
+      skipLink.remove();
+      runsPage?.destroy();
+      checkPage?.destroy();
+      authoringRuntime?.destroy();
+    },
     root,
   };
 }
@@ -1237,6 +1811,16 @@ function renderAuthoringFatal(message: string, widgetId?: string): HTMLElement {
   if (widgetId) banner.setAttribute("data-widget-id", widgetId);
   banner.textContent = message;
   return banner;
+}
+
+/**
+ * What a new configuration starts with: the top-level fields that allow one value only, such as
+ * the version of the format. An application can demand them, and the user has nothing to choose.
+ */
+function fixedValues(schema: JsonSchema | null | undefined): FormState {
+  if (schema === null || typeof schema !== "object" || !schema.properties) return {};
+  const fixed = Object.entries(schema.properties).filter(([, field]) => typeof field === "object" && "const" in field);
+  return Object.fromEntries(fixed.map(([name, field]) => [name, (field as { const: unknown }).const])) as FormState;
 }
 
 function validationBadge(

@@ -18,6 +18,8 @@ import { focusFieldByPath } from "../issues_pane.ts";
 
 export interface DiagnosticInspectorOptions {
   formRoot?: HTMLElement | null;
+  /** Open a field that the current page does not show. */
+  onReveal?: (pointer: string) => void;
   store?: DocumentStore;
   evaluation?: EvaluationController;
   eventTarget?: EventTarget;
@@ -59,6 +61,7 @@ export function renderDiagnosticSnapshot(
 ): void {
   renderUnifiedIssues(snapshot.diagnostics, snapshot.suggestedFixes ?? [], container, {
     formRoot: options.formRoot,
+    onReveal: options.onReveal,
     store: options.store,
     evaluation: options.evaluation,
     document: snapshot.document,
@@ -154,7 +157,10 @@ function buildDiagnosticEntry(
       : `Issue at ${focusPath || "document"} (no guided control): ${diagnostic.message}`
   );
   const focus = (): void => {
-    if (hasControl) focusField(formRoot, diagnostic.pointer);
+    // The page may have changed since this list was drawn.
+    const field = findField(formRoot, diagnostic.pointer);
+    if (field && isReachable(field, formRoot)) focusField(formRoot, diagnostic.pointer);
+    else if (diagnostic.pointer) options.onReveal?.(diagnostic.pointer);
   };
   li.addEventListener("click", focus);
   li.addEventListener("keydown", (event: KeyboardEvent) => {
@@ -312,6 +318,14 @@ function findField(formRoot: HTMLElement, pointer: string): HTMLElement | null {
     if (el) return el;
   }
   return null;
+}
+
+/** A control in a filtered section or a closed block exists but cannot take the focus. */
+function isReachable(field: HTMLElement, formRoot: HTMLElement): boolean {
+  for (let node: HTMLElement | null = field; node && node !== formRoot; node = node.parentElement) {
+    if (node.hidden || (node instanceof HTMLDetailsElement && !node.open)) return false;
+  }
+  return true;
 }
 
 function focusField(formRoot: HTMLElement, pointer: string): void {

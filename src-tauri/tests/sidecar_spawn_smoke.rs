@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use numerixweave_studio_lib::sidecar::{Sidecar, SidecarError};
+use numerixweave_studio_lib::sidecar::Sidecar;
 
 fn stub_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -60,39 +60,6 @@ fn spawn_smoke() {
 
         sidecar.shutdown().await;
     });
-}
-
-/// `--echo-token` is per child, so concurrent tests cannot interfere.
-#[test]
-fn token_mismatch_rejected() {
-    let Some(python) = find_python() else {
-        eprintln!("skipping token_mismatch_rejected: no python on PATH");
-        return;
-    };
-    let stub = stub_path();
-    let cwd = std::env::current_dir().expect("cwd");
-
-    let outcome = rt().block_on(async move {
-        tokio::time::timeout(
-            Duration::from_secs(5),
-            Sidecar::spawn_with_command(
-                &python,
-                &[
-                    stub.to_str().expect("utf8 stub path"),
-                    "--echo-token",
-                    "this-is-not-the-token-we-sent",
-                ],
-                &cwd,
-            ),
-        )
-        .await
-        .expect("spawn must complete within 5 s")
-    });
-
-    match outcome {
-        Err(SidecarError::TokenMismatch) => {}
-        other => panic!("expected TokenMismatch, got {other:?}"),
-    }
 }
 
 #[cfg(unix)]
@@ -227,7 +194,7 @@ fn real_server_handshake() {
     rt().block_on(async move {
         let sidecar = tokio::time::timeout(
             Duration::from_secs(30),
-            Sidecar::spawn(&ws.python, &ws.root),
+            Sidecar::spawn(&ws.python, &ws.root, None, None),
         )
         .await
         .expect("spawn must complete within 30 s")

@@ -5,7 +5,7 @@
  * edits. Compatible unknown minor fields on the WidgetRef are ignored.
  */
 
-import type { UiStateRef } from "../platform/api.generated.ts";
+import type { Diagnostic, UiStateRef } from "../platform/api.generated.ts";
 import { renderSchemaEditor } from "../schema/schema_editor.ts";
 import type { JsonSchema } from "../schema/schema_types.ts";
 import { editorDocument } from "./schema_at_pointer.ts";
@@ -20,7 +20,11 @@ export function fallbackDiagnostic(name: string, major: number): string {
   );
 }
 
-export function mountFallbackEditor(host: HTMLElement, context: WidgetMountContext, diagnostic?: string): WidgetInstance {
+export function mountFallbackEditor(
+  host: HTMLElement,
+  context: Omit<WidgetMountContext, "lifecycle">,
+  diagnostic?: string
+): WidgetInstance {
   const schema = withTitle(context.schema, context.profile.label);
   const frame = document.createElement("div");
   frame.className = "nw-widget-fallback";
@@ -35,18 +39,26 @@ export function mountFallbackEditor(host: HTMLElement, context: WidgetMountConte
   editorHost.className = "nw-widget-fallback__editor";
   frame.appendChild(editorHost);
 
-  const documentValue = editorDocument(context.value, schema);
+  const base = context.basePointer ?? basePointerOf(context.field.pointer);
+  const documentValue = editorDocument(context.value, schema, base !== "");
   const binding = renderSchemaEditor({
     schema,
     rootSchema: context.schemaRoot,
     document: documentValue,
+    basePointer: base,
+    idScope: context.idScope,
+    variantChoices: context.variantChoices,
+    compact: context.compact,
+    diagnostics: diagnosticsBelow(base, context.diagnostics ?? []),
     container: editorHost,
     uiState: context.uiState as readonly UiStateRef[] | undefined,
     onPatch: (ops) => context.onPatch(ops),
   });
 
   return {
-    update() {},
+    update(next) {
+      if ("value" in next) binding.setValue(editorDocument(next.value, schema, base !== ""));
+    },
     destroy() {
       editorHost.replaceChildren();
       binding.pathIndex.clear();
@@ -64,6 +76,14 @@ export const fallbackWidgetFactory: WidgetFactory = {
     return mountFallbackEditor(host, context);
   },
 };
+
+function diagnosticsBelow(base: string, diagnostics: readonly Diagnostic[]): Diagnostic[] {
+  return diagnostics.filter((item) => item.pointer === base || item.pointer?.startsWith(`${base}/`));
+}
+
+function basePointerOf(pointer: string): string {
+  return pointer.startsWith("/") && pointer !== "/" ? pointer : "";
+}
 
 function withTitle(schema: JsonSchema, title: string): JsonSchema {
   if (!title) return schema;

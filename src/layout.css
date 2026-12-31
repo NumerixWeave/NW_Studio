@@ -65,16 +65,9 @@ body {
   letter-spacing: 0.035em;
 }
 
-#app-project {
-  max-width: 260px;
-  overflow: hidden;
-  padding-left: var(--nw-space-3);
-  color: var(--nw-muted);
-  border-left: 1px solid var(--nw-line-soft);
-  font-size: 0.78rem;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+#app-shell-tools {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 #app-shell > #app-header #header-status {
@@ -111,6 +104,7 @@ body {
   background: var(--nw-rust);
 }
 
+#app-shell > #app-header #btn-agent,
 #app-shell > #app-header #btn-save,
 #app-shell > #app-header #btn-run {
   min-height: 32px;
@@ -125,8 +119,14 @@ body {
   transition: transform 120ms ease, box-shadow 120ms ease;
 }
 
+#app-shell > #app-header #btn-agent,
 #app-shell > #app-header #btn-save {
   background: var(--nw-surface);
+}
+
+#app-shell > #app-header #btn-agent[aria-pressed="true"] {
+  color: var(--nw-paper-2);
+  background: var(--nw-teal);
 }
 
 #app-shell > #app-header #btn-run {
@@ -143,6 +143,7 @@ body {
 }
 
 .workflow-shell {
+  position: relative;
   display: flex;
   width: 100%;
   height: 100%;
@@ -187,26 +188,94 @@ body {
   border-bottom: 1px solid var(--nw-line-soft);
 }
 
+.workflow-shell-document-tools {
+  display: inline-flex;
+  flex: none;
+  gap: var(--nw-space-2);
+}
+
+.workflow-shell-env-tools,
+[data-shell-engine-switch] {
+  flex: none;
+}
+
+#app-shell > #app-header #app-title,
+#app-shell > #app-header #btn-save,
+#app-shell > #app-header #btn-run {
+  flex: none;
+  white-space: nowrap;
+}
+
+#app-shell > #app-header #header-status {
+  display: block;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#app-shell > #app-header #header-status::before {
+  display: inline-block;
+}
+
+#app-shell-tools .workflow-shell-context {
+  min-width: 90px;
+  flex: 1 1 180px;
+  max-width: 300px;
+}
+
+#app-shell-tools .workflow-shell-name-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+#app-shell-tools .workflow-shell-name-field {
+  display: flex;
+}
+
+#app-shell-tools .workflow-shell-name-input {
+  width: 100%;
+  min-width: 0;
+}
+
+/* The tools get a row of their own when one row is too short. */
+@media (max-width: 1399px) {
+  :root {
+    --nw-header-height: 94px;
+  }
+
+  #app-shell > #app-header {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 6px;
+  }
+
+  #app-shell > #app-header #header-status {
+    margin-left: auto;
+  }
+
+  #app-shell-tools {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+#app-shell-tools > .workflow-shell-header {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
 .workflow-shell-context {
   display: grid;
   min-width: 150px;
   gap: 1px;
-}
-
-.workflow-shell-context-label {
-  color: var(--nw-teal);
-  font-family: var(--nw-font-mono);
-  font-size: 0.62rem;
-  font-weight: 750;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.workflow-shell-context-title {
-  color: var(--nw-ink);
-  font-family: var(--nw-font-display);
-  font-size: 1rem;
-  font-weight: 800;
 }
 
 .workflow-shell-header-tools {
@@ -257,6 +326,12 @@ body {
   cursor: not-allowed;
 }
 
+/* The one application of an environment cannot be switched, and its name stays readable. */
+.engine-switch-option[aria-pressed="true"]:disabled {
+  color: var(--nw-paper-2);
+  opacity: 1;
+}
+
 .workflow-shell-expert-toggle,
 .workflow-shell-inspector-toggle {
   background: var(--nw-surface);
@@ -297,7 +372,6 @@ body {
   display: inline-flex;
   align-items: center;
   gap: var(--nw-space-2);
-  margin-top: 4px;
 }
 
 .workflow-shell-name-label {
@@ -461,6 +535,24 @@ body {
   text-transform: none;
 }
 
+.workflow-stepper-status {
+  color: #4d6239;
+  font: 700 0.68rem/1.2 var(--nw-font-body);
+}
+
+.workflow-stepper-item[data-page-status="problem"] .workflow-stepper-status {
+  color: var(--nw-rust);
+}
+
+.workflow-stepper-item[data-page-status="problem"] .workflow-stepper-number {
+  color: var(--nw-paper-2);
+  background: var(--nw-rust);
+}
+
+.workflow-stepper-item[data-current] .workflow-stepper-status {
+  color: inherit;
+}
+
 .workflow-stepper-item[data-step-state="available"] .workflow-stepper-button:hover {
   background: rgba(255, 250, 240, 0.56);
   border-color: var(--nw-line-soft);
@@ -597,9 +689,6 @@ body {
     --nw-inspector-width: 320px;
   }
 
-  #app-project {
-    max-width: 180px;
-  }
 }
 
 @media (max-width: 1119px) {
@@ -607,7 +696,6 @@ body {
     --nw-rail-width: 190px;
   }
 
-  #app-project,
   .app-title-copy small {
     display: none;
   }
@@ -672,10 +760,6 @@ body {
     min-width: 106px;
   }
 
-  .workflow-shell-context-title {
-    font-size: 0.86rem;
-  }
-
   .engine-switch-option,
   .workflow-shell-expert-toggle,
   .workflow-shell-inspector-toggle {
@@ -726,6 +810,17 @@ body {
 
   .inspector-tabs-panels {
     padding: 9px;
+  }
+}
+
+@media (max-width: 899px) {
+  #app-shell-tools > .workflow-shell-header,
+  #app-shell-tools .workflow-shell-header-tools {
+    flex-wrap: wrap;
+  }
+
+  :root {
+    --nw-header-height: 176px;
   }
 }
 

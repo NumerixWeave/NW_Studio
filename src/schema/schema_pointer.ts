@@ -144,6 +144,9 @@ export function patchesToSet(
     const last = i === tokens.length - 1;
     const exists = hasChild(current, token);
 
+    if (path !== "" && (current === null || typeof current !== "object")) {
+      return [{ op: "replace", path, value: wrapRemainder(tokens.slice(i), cloneJson(value)) }];
+    }
     if (last) {
       if (exists) return [{ op: "replace", path: nextPath, value: cloneJson(value) }];
       if (Array.isArray(current) && token === "-") {

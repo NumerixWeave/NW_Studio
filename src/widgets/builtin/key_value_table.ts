@@ -3,7 +3,7 @@
 import { decorateControl } from "../../ui/components.ts";
 import type { WidgetFactory, WidgetInstance, WidgetMountContext } from "../widget_contract.ts";
 import { extraString } from "../widget_contract.ts";
-import { controlId, setEnabled } from "../widget_host.ts";
+import { widgetControlId, setEnabled } from "../widget_host.ts";
 
 export const keyValueTableFactory: WidgetFactory = {
   name: "key-value-table",
@@ -51,7 +51,7 @@ export function mountKeyValueTable(host: HTMLElement, context: WidgetMountContex
 
   const adder = document.createElement("div");
   adder.className = "nw-widget-kv__add";
-  const addId = controlId(context.field.pointer, "new-key");
+  const addId = widgetControlId(context, "new-key");
   const addLabel = document.createElement("label");
   addLabel.textContent = "New key";
   addLabel.htmlFor = addId;
@@ -82,7 +82,7 @@ export function mountKeyValueTable(host: HTMLElement, context: WidgetMountContex
       const tr = document.createElement("tr");
       tr.setAttribute("data-kv-key", key);
       const keyCell = document.createElement("td");
-      const keyId = controlId(context.field.pointer, `key-${index}`);
+      const keyId = widgetControlId(context, `key-${index}`);
       const keyField = document.createElement("input");
       keyField.type = "text";
       keyField.id = keyId;
@@ -100,7 +100,7 @@ export function mountKeyValueTable(host: HTMLElement, context: WidgetMountContex
       });
       keyCell.appendChild(keyField);
       const valueCell = document.createElement("td");
-      const valueId = controlId(context.field.pointer, `value-${index}`);
+      const valueId = widgetControlId(context, `value-${index}`);
       const valueField = document.createElement("input");
       valueField.type = typeof value === "number" ? "number" : "text";
       valueField.id = valueId;

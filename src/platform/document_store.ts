@@ -130,15 +130,23 @@ export function toDocumentEnvelopeInput(document: SimulationDocument): {
 export interface DocumentStore {
   getState(): SimulationDocument;
   dispatch(action: DocumentAction): SimulationDocument;
+  /** Called after every action; returns the way to stop. */
+  subscribe(listener: () => void): () => void;
 }
 
 export function createDocumentStore(initial?: SimulationDocument): DocumentStore {
   let state = initial ? cloneDocument(initial) : createEmptyDocument();
+  const listeners = new Set<() => void>();
   return {
     getState: () => state,
     dispatch(action: DocumentAction): SimulationDocument {
       state = reduceDocument(state, action);
+      for (const listener of listeners) listener();
       return state;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
     },
   };
 }
@@ -151,6 +159,8 @@ export function reduceDocument(
     case "replace": {
       const next = cloneDocument(action.document);
       next.revision = state.revision + 1;
+      // The last check was about other content.
+      if (next.valid === state.valid && !jsonEqual(next.authored, state.authored)) next.valid = null;
       return next;
     }
     case "patch": {
@@ -159,6 +169,7 @@ export function reduceDocument(
         ...cloneDocument(state),
         authored,
         dirty: true,
+        valid: null,
         revision: state.revision + 1,
         rendered: null,
       };
@@ -218,7 +229,8 @@ export function reduceDocument(
       };
     }
     case "close":
-      return createEmptyDocument();
+      // A lower revision could match an evaluation that is still running for the closed document.
+      return { ...createEmptyDocument(), revision: state.revision + 1 };
     default:
       return state;
   }
