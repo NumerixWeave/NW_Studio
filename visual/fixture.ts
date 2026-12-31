@@ -5,6 +5,7 @@
  * path or network, and sets a ready marker for screenshot automation. Pick a
  * state with `?scenario=<name>`; the names are the keys handled below.
  */
+import { experimentalConfig, experimentalSchema } from "./fixtures/experimental.ts";
 import { mountWorkflowShell, type WorkflowShellData } from "../src/workflows/workflow_shell.ts";
 import type { AppId } from "../src/platform/app_catalog.ts";
 import type {
@@ -465,6 +466,16 @@ if (!host) throw new Error("visual fixture requires #app-body");
 
 const scenario = new URLSearchParams(window.location.search).get("scenario") ?? "chooser";
 
+if (scenario === "experimental") {
+  data.engineData["tifem"] = {
+    catalog: null,
+    manifest: null,
+    spec: null,
+    authoringProfile: null,
+    authoringSchema: experimentalSchema,
+  };
+}
+
 if (scenario === "components") {
   host.className = "app-body--gallery";
   document.getElementById("app-project")!.textContent = "Component gallery";
@@ -566,6 +577,10 @@ if (scenario === "components") {
       const workArea = shell.root.querySelector<HTMLElement>("[data-shell-step]");
       if (workArea) workArea.scrollTop = workArea.scrollHeight;
     }
+  } else if (scenario === "experimental") {
+    shell.loadConfig(experimentalConfig);
+    shell.setExpertMode(true);
+    shell.root.querySelector<HTMLDetailsElement>("[data-experimental-panel]")!.open = true;
   } else if (scenario === "expert-editor" || scenario === "expert-search") {
     shell.pickWorkflow("elastic_smoke");
     shell.loadConfig(solverFixtureConfig());

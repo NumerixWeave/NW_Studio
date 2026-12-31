@@ -1,7 +1,7 @@
 {
   "name": "numerixweave-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/NumerixWeave/NW_Studio",
@@ -30,6 +30,7 @@
     "gate:provider-onboarding": "node scripts/run_provider_onboarding_gate.mjs"
   },
   "dependencies": {
+    "@kitware/vtk.js": "38.3.8",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",
     "@tauri-apps/plugin-opener": "^2",

@@ -5,8 +5,10 @@
  * `aria-invalid` + `aria-describedby` over title tooltips.
  */
 
+import type { FieldChoice } from "./compact_view.ts";
 import {
   createButton,
+  createChip,
   createField,
   createNumberControl,
   createSelect,
@@ -25,6 +27,8 @@ import type { JsonSchemaObject } from "./schema_types.ts";
 
 export interface LeafControlOptions {
   pointer: string;
+  /** Prefix of element ids; see `SchemaEditorOptions.idScope`. */
+  idScope?: string;
   label: string;
   required: boolean;
   readOnly: boolean;
@@ -45,6 +49,12 @@ export interface LeafControlOptions {
   maturity?: SupportMaturity | null;
   fieldState?: SupportState;
   optionStateFor?: (value: unknown) => ProjectedOptionState;
+  /** Names and availability of the choices, when the provider lists them beside the schema. */
+  choices?: readonly FieldChoice[];
+}
+
+function scoped(options: LeafControlOptions, id: string): string {
+  return `${options.idScope ?? ""}${id}`;
 }
 
 export function schemaLabel(schema: JsonSchemaObject, fallback: string): string {
@@ -73,8 +83,8 @@ export function hintText(options: {
   if (options.description) parts.push(options.description);
   if (options.unit) parts.push(`Unit: ${options.unit}`);
   if (options.format) parts.push(`Format: ${options.format}`);
-  if (options.defaultValue !== undefined) {
-    parts.push(`Default: ${stringifyHint(options.defaultValue)} (not applied until a provider patch)`);
+  if (options.defaultValue !== undefined && options.defaultValue !== null) {
+    parts.push(`Default: ${stringifyHint(options.defaultValue)}`);
   }
   if (options.examples && options.examples.length > 0) {
     parts.push(`Example: ${stringifyHint(options.examples[0])}`);
@@ -89,6 +99,27 @@ function stringifyHint(value: unknown): string {
   } catch {
     return String(value);
   }
+}
+
+const LONG_HINT = 170;
+
+/** Show the start of a long explanation, with a button for the rest. */
+export function shortenHint(hint: HTMLElement): void {
+  if ((hint.textContent ?? "").length <= LONG_HINT) return;
+  hint.setAttribute("data-long-hint", "");
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "nw-hint-toggle";
+  toggle.textContent = "Show all";
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.addEventListener("click", (event) => {
+    // The explanation of a switch is inside its label.
+    event.preventDefault();
+    const open = hint.toggleAttribute("data-expanded");
+    toggle.textContent = open ? "Show less" : "Show all";
+    toggle.setAttribute("aria-expanded", String(open));
+  });
+  hint.after(toggle);
 }
 
 export function attachIndexed(pathIndex: Map<string, HTMLElement>, pointer: string, el: HTMLElement): void {
@@ -116,6 +147,10 @@ export function renderFieldChrome(
   field.setAttribute("data-schema-field", pointer);
   if (options.fieldState) field.setAttribute("data-field-state", options.fieldState);
   if (options.maturity) field.setAttribute("data-field-maturity", options.maturity);
+  if (options.maturity === "experimental") {
+    const label = field.querySelector(".nw-field__label");
+    (label ?? field).appendChild(renderExperimentalBadge());
+  }
   if (options.reason) field.setAttribute("data-field-reason", options.reason);
   if (options.readOnly) field.setAttribute("data-read-only", "true");
   if (options.enabled === false) field.setAttribute("data-field-enabled", "false");
@@ -126,11 +161,14 @@ export function renderFieldChrome(
   if (options.deprecated) field.dataset["deprecated"] = "true";
 
   const hintEl = field.querySelector<HTMLElement>(".nw-field__hint");
-  if (hintEl) hintEl.id = describedByIdFromPointer(pointer);
+  if (hintEl) {
+    hintEl.id = scoped(options, describedByIdFromPointer(pointer));
+    shortenHint(hintEl);
+  }
 
   const message = document.createElement("small");
   message.className = "nw-field__message";
-  message.id = messageIdFromPointer(pointer);
+  message.id = scoped(options, messageIdFromPointer(pointer));
   message.hidden = true;
   field.appendChild(message);
 
@@ -149,7 +187,7 @@ export function renderFieldChrome(
 }
 
 export function renderStringControl(options: LeafControlOptions): HTMLElement {
-  const id = controlIdFromPointer(options.pointer);
+  const id = scoped(options, controlIdFromPointer(options.pointer));
   const input = document.createElement("input");
   input.id = id;
   input.type = "text";
@@ -181,7 +219,7 @@ export function renderNumberControl(
     multipleOf?: number;
   } = {}
 ): HTMLElement {
-  const id = controlIdFromPointer(options.pointer);
+  const id = scoped(options, controlIdFromPointer(options.pointer));
   const min =
     constraints.minimum ??
     (constraints.exclusiveMinimum !== undefined ? constraints.exclusiveMinimum : undefined);
@@ -206,31 +244,36 @@ export function renderNumberControl(
   attachIndexed(options.pathIndex, options.pointer, input);
   input.addEventListener("input", () => {
     if (options.readOnly) return;
+    // The browser reports unfinished text such as "1e" as an empty value.
+    if (input.validity?.badInput) return;
     const raw = input.value.trim();
     if (raw === "") {
       options.onRemove(options.pointer);
       return;
     }
-    const n = integer ? Number.parseInt(raw, 10) : Number(raw);
+    // A fraction in an integer field is kept as typed, so that validation reports it.
+    const n = Number(raw);
     options.onSet(options.pointer, Number.isNaN(n) ? raw : n);
   });
   return renderFieldChrome(options.pointer, options, wrap).root;
 }
 
 export function renderBooleanControl(options: LeafControlOptions): HTMLElement {
-  const id = controlIdFromPointer(options.pointer);
-  const checked = options.value === true;
+  const id = scoped(options, controlIdFromPointer(options.pointer));
+  // An absent switch shows what the application will use.
+  const checked = options.valueExists ? options.value === true : options.defaultValue === true;
+  const unset = !options.valueExists && typeof options.defaultValue !== "boolean" ? "Not set" : "";
   const sw = createSwitch({
     id,
     label: options.required ? `${options.label} *` : options.label,
     checked,
     disabled: options.readOnly,
-    hint: hintText({ ...options, required: options.required }) || undefined,
+    hint: [unset, hintText(options)].filter((part) => part !== "").join(" · ") || undefined,
   });
   const input = sw.querySelector<HTMLInputElement>("input")!;
   input.setAttribute("data-pointer", options.pointer);
   if (options.required) input.setAttribute("aria-required", "true");
-  if (!options.valueExists) input.setAttribute("aria-checked", "false");
+  if (!options.valueExists) sw.setAttribute("data-unset", "");
   attachIndexed(options.pathIndex, options.pointer, input);
   input.addEventListener("change", () => {
     if (options.readOnly) return;
@@ -238,23 +281,36 @@ export function renderBooleanControl(options: LeafControlOptions): HTMLElement {
   });
   const message = document.createElement("small");
   message.className = "nw-field__message";
-  message.id = messageIdFromPointer(options.pointer);
+  message.id = scoped(options, messageIdFromPointer(options.pointer));
   message.hidden = true;
   sw.appendChild(message);
   const hintEl = sw.querySelector("small");
-  if (hintEl && hintEl !== message) hintEl.id = describedByIdFromPointer(options.pointer);
+  if (hintEl && hintEl !== message) {
+    hintEl.id = scoped(options, describedByIdFromPointer(options.pointer));
+    shortenHint(hintEl);
+  }
   wireDescribedBy(input, hintEl === message ? null : hintEl ?? null, message);
   sw.setAttribute("data-schema-field", options.pointer);
+  if (options.maturity) sw.setAttribute("data-field-maturity", options.maturity);
+  if (options.maturity === "experimental") sw.appendChild(renderExperimentalBadge());
   sw.classList.add("nw-field--switch");
   return sw;
 }
 
+function unsetLabel(defaultValue: unknown): string {
+  return defaultValue === undefined || defaultValue === null ? "— select —" : `${stringifyHint(defaultValue)} (default)`;
+}
+
 export function renderEnumControl(options: LeafControlOptions, values: unknown[]): HTMLElement {
-  const id = controlIdFromPointer(options.pointer);
+  const id = scoped(options, controlIdFromPointer(options.pointer));
   const encoded = values.map((v) => {
     const projected = options.optionStateFor?.(v);
-    const available = projected?.available !== false && projected?.kind !== "disabled";
-    const label = projected?.reason && !available ? `${stringifyHint(v)} — ${projected.reason}` : stringifyHint(v);
+    const choice = options.choices?.find((entry) => Object.is(entry.value, v));
+    const available =
+      projected?.available !== false && projected?.kind !== "disabled" && choice?.available !== false;
+    const experimental = projected?.kind === "experimental" || choice?.experimental === true;
+    const name = `${choice?.label || stringifyHint(v)}${experimental ? " (experimental)" : ""}`;
+    const label = projected?.reason && !available ? `${name} — ${projected.reason}` : name;
     return {
       label,
       value: JSON.stringify(v),
@@ -266,7 +322,7 @@ export function renderEnumControl(options: LeafControlOptions, values: unknown[]
   const current = hasValue ? JSON.stringify(options.value) : "";
   const selectOptions = hasValue
     ? encoded
-    : [{ label: "— select —", value: "", disabled: true }, ...encoded];
+    : [{ label: unsetLabel(options.defaultValue), value: "", disabled: true }, ...encoded];
   const select = createSelect({
     id,
     value: current,
@@ -288,7 +344,7 @@ export function renderEnumControl(options: LeafControlOptions, values: unknown[]
 }
 
 export function renderConstControl(options: LeafControlOptions, value: unknown): HTMLElement {
-  const id = controlIdFromPointer(options.pointer);
+  const id = scoped(options, controlIdFromPointer(options.pointer));
   const output = document.createElement("input");
   output.id = id;
   output.type = "text";
@@ -307,7 +363,7 @@ export function renderConstControl(options: LeafControlOptions, value: unknown):
 }
 
 export function renderJsonControl(options: LeafControlOptions): HTMLElement {
-  const id = controlIdFromPointer(options.pointer);
+  const id = scoped(options, controlIdFromPointer(options.pointer));
   const area = document.createElement("textarea");
   area.id = id;
   decorateControl(area, options.readOnly ? "locked" : "default");
@@ -315,7 +371,8 @@ export function renderJsonControl(options: LeafControlOptions): HTMLElement {
   else if (options.defaultValue !== undefined) area.placeholder = JSON.stringify(options.defaultValue);
   if (options.readOnly) area.readOnly = true;
   attachIndexed(options.pathIndex, options.pointer, area);
-  area.addEventListener("change", () => {
+  // Commit while typing: a page that is drawn again must not lose text that is already valid.
+  area.addEventListener("input", () => {
     if (options.readOnly) return;
     const raw = area.value.trim();
     if (raw === "") {
@@ -361,6 +418,22 @@ export function renderForbiddenControl(pointer: string, pathIndex: Map<string, H
   return panel;
 }
 
+export function renderExperimentalBadge(): HTMLElement {
+  const badge = createChip("Experimental", "warning");
+  badge.classList.add("nw-experimental-badge");
+  badge.setAttribute("data-experimental-badge", "");
+  return badge;
+}
+
+/** Closed state of an optional block: its name, what it does, and the button that adds it. */
+export function renderOptionalBlockField(options: LeafControlOptions, add: HTMLButtonElement): HTMLElement {
+  add.id = scoped(options, controlIdFromPointer(options.pointer));
+  attachIndexed(options.pathIndex, options.pointer, add);
+  const field = renderFieldChrome(options.pointer, { ...options, defaultValue: undefined }, add).root;
+  field.classList.add("schema-optional-block");
+  return field;
+}
+
 export function renderNullToggle(
   options: LeafControlOptions,
   inner: (next: LeafControlOptions) => HTMLElement
@@ -370,7 +443,7 @@ export function renderNullToggle(
   wrap.setAttribute("data-schema-nullable", options.pointer);
   const isNull = options.valueExists && options.value === null;
   const toggle = createSwitch({
-    id: `${controlIdFromPointer(options.pointer)}-null`,
+    id: `${scoped(options, controlIdFromPointer(options.pointer))}-null`,
     label: "Null",
     checked: isNull,
     disabled: options.readOnly,
@@ -380,18 +453,25 @@ export function renderNullToggle(
   wrap.appendChild(toggle);
   const host = document.createElement("div");
   wrap.appendChild(host);
-  if (!isNull) host.appendChild(inner(options));
-  else {
+  const paint = (showNull: boolean, next: LeafControlOptions): void => {
+    if (!showNull) {
+      host.replaceChildren(inner(next));
+      return;
+    }
+    const name = document.createElement("strong");
+    name.textContent = `${options.label}: `;
     const placeholder = document.createElement("span");
     placeholder.className = "nw-field__hint";
-    placeholder.textContent = "Value is null";
-    host.appendChild(placeholder);
+    placeholder.append(name, "Value is null");
+    host.replaceChildren(placeholder);
     attachIndexed(options.pathIndex, options.pointer, input);
-  }
+  };
+  paint(isNull, options);
   input.addEventListener("change", () => {
     if (options.readOnly) return;
     if (input.checked) options.onSet(options.pointer, null);
     else options.onRemove(options.pointer);
+    paint(input.checked, { ...options, value: undefined, valueExists: false });
   });
   return wrap;
 }

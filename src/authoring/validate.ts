@@ -1,5 +1,6 @@
 /** Validate an authoring profile before mount. */
 
+import { parseQuestions } from "./guided_questions.ts";
 import {
   AuthoringValidationError,
   BUILTIN_BLOCK_KINDS,
@@ -364,6 +365,8 @@ function parsePage(raw: unknown, at: string): AuthoringPage {
       parseAction(action, `${at}/actions/${i}`)
     ),
     visible_when: obj["visible_when"] == null ? null : parseCondition(obj["visible_when"], `${at}/visible_when`),
+    questions: parseQuestions(obj["questions"]),
+    questions_unmatched: optionalString(obj["questions_unmatched"]),
   };
 }
 

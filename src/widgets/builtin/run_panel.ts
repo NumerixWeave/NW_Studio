@@ -3,9 +3,12 @@
  * It does not own an event stream.
  */
 
+import { getRunOptions } from "../../platform/run_options.ts";
+import { mountRunOptionsForm } from "../../workflows/run_options_form.ts";
+import { mountWhereToRun } from "../../workflows/where_to_run.ts";
 import type { WidgetFactory, WidgetInstance, WidgetMountContext } from "../widget_contract.ts";
 import { extraBoolean, extraString } from "../widget_contract.ts";
-import { controlId, setEnabled } from "../widget_host.ts";
+import { widgetControlId, setEnabled } from "../widget_host.ts";
 import {
   getRunController,
   isActiveSnapshot,
@@ -28,7 +31,7 @@ export function mountRunPanel(host: HTMLElement, context: WidgetMountContext): W
   section.className = "nw-widget-run";
   section.setAttribute("aria-label", context.profile.label || "Run");
   const heading = document.createElement("h3");
-  heading.id = controlId(context.field.pointer, "run-title");
+  heading.id = widgetControlId(context, "run-title");
   heading.textContent = context.profile.label || "Run";
   section.setAttribute("aria-labelledby", heading.id);
   section.appendChild(heading);
@@ -42,8 +45,19 @@ export function mountRunPanel(host: HTMLElement, context: WidgetMountContext): W
   status.className = "nw-widget-run__status";
   status.setAttribute("data-run-status", "");
   status.setAttribute("role", "status");
-  status.id = controlId(context.field.pointer, "run-status");
+  status.id = widgetControlId(context, "run-status");
   section.appendChild(status);
+  const runOptions = getRunOptions();
+  const optionsPlace = document.createElement("div");
+  context.lifecycle.onDestroy(
+    mountWhereToRun(section, widgetControlId(context, "where"), (isHere) => {
+      // The options and the button are those of this computer.
+      optionsPlace.hidden = !isHere;
+      run.hidden = !isHere;
+    })
+  );
+  section.appendChild(optionsPlace);
+  if (runOptions) context.lifecycle.onDestroy(mountRunOptionsForm(optionsPlace, runOptions, `${widgetControlId(context)}-`));
   const actions = document.createElement("div");
   actions.className = "nw-widget-run__actions";
   const runLabel = extraString(context.profile.extras, "runLabel") ?? "Run";
@@ -96,7 +110,7 @@ export function mountRunPanel(host: HTMLElement, context: WidgetMountContext): W
     setEnabled(section, context.field.enabled, context.field.readOnly);
     if (!context.field.enabled || context.field.readOnly || !snapshot) return;
     const active = isActiveSnapshot(snapshot);
-    run.disabled = active;
+    run.disabled = active || snapshot.phase === "starting";
     cancel.disabled = !active;
   }
 
@@ -107,11 +121,10 @@ export function mountRunPanel(host: HTMLElement, context: WidgetMountContext): W
       context.onPatch([{ op: "replace", path: "", value: next }]);
       context.value = next;
     }
-    context.onAction?.(actionId);
-    if (controller) {
-      if (actionId === "run") void controller.requestStart();
-      else if (actionId === "cancel") void controller.cancel();
-    }
+    // The controller owns runs; the page action would start the same run a second time.
+    if (!controller) context.onAction?.(actionId);
+    else if (actionId === "run") void controller.requestStart();
+    else if (actionId === "cancel") void controller.cancel();
     paintStatus(context.value, controller?.store.getState() ?? null);
     paintButtons(controller?.store.getState() ?? null);
   }

@@ -3,6 +3,8 @@
  * The profile is provider data; Studio renders it.
  */
 
+import type { GuidedQuestion } from "./guided_questions.ts";
+
 export type PageId = string;
 
 export type ExposureLevel = "essential" | "common" | "advanced" | "expert";
@@ -117,6 +119,10 @@ export interface AuthoringPage {
   description: string;
   actions: ActionRef[];
   visible_when: Condition | null;
+  /** Asked at the top of the page; the answers lead to a ready setup. */
+  questions: GuidedQuestion[];
+  /** What to say when the answers lead to no setup. */
+  questions_unmatched: string;
 }
 
 export interface AuthoringView {
@@ -182,6 +188,7 @@ export interface CatalogChoice {
     label: string;
     value: unknown;
     available?: boolean;
+    experimental?: boolean;
   }>;
 }
 

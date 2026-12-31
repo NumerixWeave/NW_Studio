@@ -18,6 +18,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   ),
 }));
 
+import { invoke } from "@tauri-apps/api/core";
 import { _resetWiredForTest, wireOnce } from "../src/main.ts";
 
 const APP_SHELL = `
@@ -73,4 +74,21 @@ describe("capability backend failure events", () => {
       expect(action.textContent).not.toContain("TiFEM");
     }
   });
+
+  it.each([...EXPECTED_FAILURES, ["sidecar://unhealthy", "native diagnostic"]] as const)(
+    "shows the runs below the reason when %s comes before the forms",
+    async (eventName, expectedMessage) => {
+      document.body.innerHTML = `${APP_SHELL}<div id="app-body"></div>`;
+      vi.mocked(invoke).mockImplementation(async (command) => (command === "list_runs" ? { runs: [], problem: null } : undefined));
+      await wireOnce();
+      eventHandlers.get(eventName)!({ payload: "native diagnostic" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const notice = document.querySelector("[data-boot-state]")!;
+      expect(notice.textContent).toContain(expectedMessage);
+      expect(notice.textContent).toContain("native diagnostic");
+      expect(document.querySelector("[data-runs-page]")).not.toBeNull();
+      // The banner would only say it twice.
+      expect(document.getElementById("app-banner")!.dataset["visible"]).toBe("false");
+    }
+  );
 });

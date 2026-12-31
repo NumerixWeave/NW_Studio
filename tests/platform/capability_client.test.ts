@@ -187,6 +187,7 @@ describe("boot negotiation gate", () => {
     mockInvoke.mockImplementation(async (cmd: string) => {
       if (cmd === "ensure_workspace_ready") return "ready";
       if (cmd === "get_backend") return { port: 1234, token: "tok" };
+      if (cmd === "list_runs") return { runs: [], problem: null };
       return undefined;
     });
   });
@@ -218,11 +219,9 @@ describe("boot negotiation gate", () => {
     expect(paths).toEqual([HEALTHZ_PATH]);
     expect(paths).not.toContain("/api/apps/mockapp/manifest");
     expect(paths).not.toContain("/api/apps");
-    const message = document.getElementById("banner-message")!.textContent ?? "";
+    const message = document.querySelector("[data-boot-state]")!.textContent ?? "";
     expect(message.toLowerCase()).toContain("protocol is incompatible");
     expect(message).not.toContain("TiFEM");
-    expect(document.getElementById("btn-banner-action")!.textContent).toBe(
-      "Locate Python…"
-    );
+    expect(document.querySelector<HTMLButtonElement>("[data-locate]")!.disabled).toBe(false);
   });
 });

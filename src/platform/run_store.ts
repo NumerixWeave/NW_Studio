@@ -117,6 +117,8 @@ export interface RunControllerHandle {
   isActive(): boolean;
   requestStart(): Promise<void>;
   start(input: StartRunInput): Promise<StartRunResult>;
+  /** Follow a run that was started before the window was loaded again. */
+  resume(): Promise<void>;
   cancel(): Promise<void>;
   shutdown(): Promise<void>;
   openArtifact(artifact: AcceptedArtifact): Promise<OpenArtifactResult>;
@@ -131,6 +133,8 @@ export interface StartRunInput {
   capabilities: readonly CapabilitySpec[];
   selectedCapability?: string;
   artifactRoots?: readonly string[];
+  /** Run options; left out of the request when undefined. */
+  options?: Record<string, unknown>;
 }
 
 export type StartRunResult =
@@ -494,9 +498,14 @@ export function applyStarting(artifactRoots: readonly string[] = []): RunSnapsho
   };
 }
 
-export function applyStartFailed(state: RunSnapshot, message: string): RunSnapshot {
+export function applyStartFailed(
+  state: RunSnapshot,
+  message: string,
+  diagnostics: Diagnostic[] = []
+): RunSnapshot {
   return {
     ...state,
+    diagnostics,
     phase: "failed",
     protocolError: null,
     console: [

@@ -2,10 +2,11 @@
 """Hermetic stub for the READY handshake: binds 127.0.0.1:0 (``--port`` is
 ignored), prints ``READY <port> <token>``, serves ``GET /api/healthz``.
 
-``--echo-token <t>`` echoes a different token; ``--stderr-flood <N>`` writes N
+``--stderr-flood <N>`` writes N
 stderr lines before READY.
 """
 
+import secrets
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,8 +38,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     argv = sys.argv[1:]
-    requested_token = _parse_flag(argv, "--token") or ""
-    echo_token = _parse_flag(argv, "--echo-token") or requested_token
+    if "--token" in argv:
+        raise SystemExit("the token must not be on the command line")
+    echo_token = secrets.token_urlsafe(24)
 
     flood = _parse_flag(argv, "--stderr-flood")
     if flood:

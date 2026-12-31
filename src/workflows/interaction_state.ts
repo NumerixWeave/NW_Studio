@@ -6,6 +6,8 @@
 interface FocusCheckpoint {
   attribute: "data-path" | "data-knob-input" | "data-expert-search" | "id";
   value: string;
+  /** Text as typed, for example "1.0" or unfinished JSON, which the document does not give back. */
+  text: string | null;
   selectionStart: number | null;
   selectionEnd: number | null;
   selectionDirection: "forward" | "backward" | "none" | null;
@@ -71,7 +73,10 @@ export function restoreInteractionState(
 
   for (const disclosure of checkpoint.disclosures) {
     const element = resolveRoute(root, disclosure);
-    if (element instanceof HTMLDetailsElement) element.open = disclosure.open;
+    // A section that an error has opened stays open.
+    if (element instanceof HTMLDetailsElement && !element.hasAttribute("data-has-problems")) {
+      element.open = disclosure.open;
+    }
   }
 
   if (checkpoint.focus !== null) {
@@ -82,6 +87,7 @@ export function restoreInteractionState(
     );
     if (control !== null) {
       control.focus({ preventScroll: true });
+      restoreText(control, checkpoint.focus.text);
       restoreSelection(control, checkpoint.focus);
     }
   }
@@ -101,7 +107,7 @@ function focusCheckpoint(element: HTMLElement): FocusCheckpoint | null {
     const value = element.getAttribute(attribute);
     if (value === null || value === "") continue;
     const selection = selectionOf(element);
-    return { attribute, value, ...selection };
+    return { attribute, value, text: typedText(element), ...selection };
   }
   return null;
 }
@@ -122,6 +128,23 @@ function selectionOf(element: HTMLElement): Pick<
   } catch {
     return { selectionStart: null, selectionEnd: null, selectionDirection: null };
   }
+}
+
+function typedText(element: HTMLElement): string | null {
+  if (element instanceof HTMLTextAreaElement) return element.value;
+  return element instanceof HTMLInputElement && element.type === "number" ? element.value : null;
+}
+
+function restoreText(element: HTMLElement, text: string | null): void {
+  if (text === null) return;
+  if (element instanceof HTMLTextAreaElement) {
+    element.value = text;
+    return;
+  }
+  if (!(element instanceof HTMLInputElement) || text === "" || Number(element.value) !== Number(text)) return;
+  // Assigning the text also moves the caret to the end, where a number is being typed.
+  element.value = "";
+  element.value = text;
 }
 
 function restoreSelection(element: HTMLElement, checkpoint: FocusCheckpoint): void {

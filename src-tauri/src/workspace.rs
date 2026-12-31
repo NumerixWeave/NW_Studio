@@ -177,17 +177,17 @@ pub async fn ensure_workspace_ready(app: tauri::AppHandle) -> Result<String, Str
         .app_data_dir()
         .map_err(|e| format!("cannot resolve app_data_dir: {e}"))?;
 
-    match discover(&app_data_dir) {
-        std::result::Result::Ok(ws) => {
-            let outcome = ws.verify();
-            match outcome {
-                VerifyOutcome::Ok => Ok("ready".to_string()),
-                VerifyOutcome::MissingPython => Ok("missing_python".to_string()),
-            }
-        }
-        Err(WorkspaceError::NeedsPicker) => Ok("needs_picker".to_string()),
-        Err(e) => Err(e.to_string()),
-    }
+    let missing = match discover(&app_data_dir) {
+        std::result::Result::Ok(ws) => match ws.verify() {
+            VerifyOutcome::Ok => return Ok("ready".to_string()),
+            VerifyOutcome::MissingPython => "missing_python",
+        },
+        Err(WorkspaceError::NeedsPicker) => "needs_picker",
+        Err(e) => return Err(e.to_string()),
+    };
+    // The window lists the runs next, perhaps before the setup of the service got this far.
+    crate::results::prepare_for_start(&app);
+    Ok(missing.to_string())
 }
 
 /// Validate and persist a user-picked workspace folder; returns its root.
@@ -230,11 +230,6 @@ pub async fn select_python(app: tauri::AppHandle, folder: String) -> Result<Stri
         .map_err(|e| format!("cannot resolve app_data_dir: {e}"))?;
     let toml_path = app_data_dir.join("workspace.toml");
 
-    let mut ws = load_workspace(&toml_path).ok_or_else(|| {
-        "No workspace configured yet. Please locate the NumerixWeave workspace first.".to_string()
-    })?;
-
-    // Re-resolve the root too: the checkout may have moved.
     let workspace_root = find_workspace_root(&root).ok_or_else(|| {
         format!(
             "Could not find NumerixWeave workspace (pyproject.toml) in or above: {}",
@@ -242,8 +237,10 @@ pub async fn select_python(app: tauri::AppHandle, folder: String) -> Result<Stri
         )
     })?;
 
-    ws.root = workspace_root;
-    ws.python = python.clone();
+    let ws = Workspace {
+        root: workspace_root,
+        python: python.clone(),
+    };
     save_workspace(&toml_path, &ws).map_err(|e| e.to_string())?;
 
     Ok(python.to_string_lossy().to_string())

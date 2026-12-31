@@ -5,12 +5,13 @@ import type {
   RecognitionResult,
   RenderResult,
 } from "../../src/platform/api.generated.ts";
-import {
+import { envelopeForService,
   openDocument,
   saveDocument,
   type DocumentFileIo,
   type ProtocolTransport,
 } from "../../src/platform/document_controller.ts";
+import { ApiRequestError } from "../../src/tauri.ts";
 import { createEmptyDocument } from "../../src/platform/document_store.ts";
 
 function candidate(app: string, score: number) {
@@ -202,10 +203,38 @@ describe("saveDocument", () => {
       expect(result.text).toBe(renderedText);
       expect(result.path).toBe("/tmp/out.yaml");
       expect(result.document.sourcePath).toBe("/tmp/out.yaml");
-      expect(result.document.source?.path).toBe("out.yaml");
+      expect(result.document.source?.path).toBe("/tmp/out.yaml");
+      // Without a service that reads folders, only the name leaves Studio.
+      expect(envelopeForService(result.document).source?.path).toBe("out.yaml");
     }
     expect(files.written?.text).toBe(renderedText);
     expect(calls).toEqual(["/api/apps/mockapp/documents/render"]);
     expect(calls.some((path) => path.includes("/api/yaml"))).toBe(false);
+  });
+});
+
+describe("a document that the application refuses", () => {
+  const finding = { code: "x", severity: "error", pointer: "/materials/0", message: "PF_model is missing" };
+
+  it("is not written, and the user learns which field is at fault", async () => {
+    const files = io();
+    const body = { code: "document_refused", message: "The document was refused.", details: { diagnostics: [finding] } };
+    const transport: ProtocolTransport = {
+      request: () => Promise.reject(new ApiRequestError({ status: 422, body, message: "API 422" })),
+    };
+    const result = await saveDocument({ ...createEmptyDocument(), appId: "mockapp", authored: {} }, { transport, io: files });
+    expect(result).toMatchObject({ ok: false, message: "The document was refused. (/materials/0: PF_model is missing)" });
+    expect(files.written).toBeNull();
+  });
+
+  it("names the reason when a file cannot be read", async () => {
+    const transport: ProtocolTransport = {
+      async request<T>(path: string): Promise<T> {
+        if (path === "/api/documents/recognize") return { ambiguity_threshold: 0.15, candidates: [candidate("mockapp", 0.9)] } as T;
+        return { ok: false, document: null, diagnostics: [{ ...finding, pointer: "", message: "line 3 repeats the key 'grid'" }] } as T;
+      },
+    };
+    const result = await openDocument({ transport, io: io() });
+    expect(result).toMatchObject({ ok: false, reason: "parse-failed", message: expect.stringContaining("line 3 repeats the key") });
   });
 });

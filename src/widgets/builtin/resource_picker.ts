@@ -7,7 +7,7 @@ import { decorateButton, decorateControl } from "../../ui/components.ts";
 import { getResourceController } from "../../platform/resource_controller.ts";
 import type { WidgetFactory, WidgetInstance, WidgetMountContext } from "../widget_contract.ts";
 import { extraString } from "../widget_contract.ts";
-import { controlId, setEnabled } from "../widget_host.ts";
+import { widgetControlId, setEnabled } from "../widget_host.ts";
 
 export const resourcePickerFactory: WidgetFactory = {
   name: "resource-picker",
@@ -27,7 +27,7 @@ export function mountResourcePicker(host: HTMLElement, context: WidgetMountConte
   const wrap = document.createElement("div");
   wrap.className = "nw-widget-resource nw-field";
   wrap.setAttribute("data-resource-picker", "");
-  const id = controlId(context.field.pointer, "resource");
+  const id = widgetControlId(context, "resource");
   const label = document.createElement("label");
   label.className = "nw-field__label";
   label.htmlFor = id;

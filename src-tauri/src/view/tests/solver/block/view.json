@@ -1,0 +1,218 @@
+{
+ "format": "numerixweave.view",
+ "version": 1,
+ "made_by": "tiprpo",
+ "mesh": {
+  "points": {
+   "file": "X0.bin",
+   "dtype": "float32",
+   "shape": [
+    425,
+    3
+   ]
+  },
+  "cells": [
+   {
+    "vtk_type": 12,
+    "file": "conn.bin",
+    "dtype": "int32",
+    "shape": [
+     256,
+     8
+    ],
+    "point_order": "hex8-gauss-2x2x2-z-first"
+   }
+  ],
+  "element_region": {
+   "file": "region.bin",
+   "dtype": "int32",
+   "shape": [
+    256
+   ]
+  },
+  "node_sets": {
+   "held_end": {
+    "file": "sets/0.bin",
+    "dtype": "int32",
+    "shape": [
+     25
+    ]
+   },
+   "moving_end": {
+    "file": "sets/1.bin",
+    "dtype": "int32",
+    "shape": [
+     25
+    ]
+   }
+  },
+  "element_sets": {
+   "block": {
+    "file": "sets/2.bin",
+    "dtype": "int32",
+    "shape": [
+     256
+    ]
+   }
+  }
+ },
+ "regions": [
+  {
+   "id": 0,
+   "name": "block",
+   "material": 0,
+   "kind": "elastic-plastic",
+   "model": "PowerLawModel",
+   "density": 7850.0,
+   "E": 200000000000.0,
+   "nu": 0.3,
+   "eos": false,
+   "criterion": "von Mises"
+  }
+ ],
+ "run": {
+  "analysis": "dynamic",
+  "time_integration": "explicit",
+  "deformation": "large",
+  "hourglass_control": "none",
+  "f_bar": false
+ },
+ "tables": {
+  "energies": {
+   "file": "energies.csv"
+  },
+  "reactions": {
+   "file": "reactions.csv"
+  }
+ },
+ "steps": [
+  {
+   "step": 99,
+   "time": 1e-05,
+   "fields": {
+    "displacement": {
+     "file": "step_000099/displacement.bin",
+     "dtype": "float32",
+     "shape": [
+      425,
+      3
+     ],
+     "at": "node",
+     "components": [
+      "x",
+      "y",
+      "z"
+     ],
+     "quantity": "displacement"
+    },
+    "velocity": {
+     "file": "step_000099/velocity.bin",
+     "dtype": "float32",
+     "shape": [
+      425,
+      3
+     ],
+     "at": "node",
+     "components": [
+      "x",
+      "y",
+      "z"
+     ],
+     "quantity": "velocity"
+    },
+    "acceleration": {
+     "file": "step_000099/acceleration.bin",
+     "dtype": "float32",
+     "shape": [
+      425,
+      3
+     ],
+     "at": "node",
+     "components": [
+      "x",
+      "y",
+      "z"
+     ],
+     "quantity": "acceleration"
+    },
+    "stress": {
+     "file": "step_000099/stress.bin",
+     "dtype": "float32",
+     "shape": [
+      256,
+      8,
+      6
+     ],
+     "at": "point",
+     "components": [
+      "xx",
+      "yy",
+      "zz",
+      "xy",
+      "xz",
+      "yz"
+     ],
+     "quantity": "stress",
+     "measure": "Cauchy",
+     "frame": "deformed"
+    },
+    "peeq": {
+     "file": "step_000099/peeq.bin",
+     "dtype": "float32",
+     "shape": [
+      256,
+      8
+     ],
+     "at": "point",
+     "quantity": "equivalent_plastic_strain"
+    },
+    "internal_force": {
+     "file": "step_000099/internal_force.bin",
+     "dtype": "float64",
+     "shape": [
+      425,
+      3
+     ],
+     "at": "node",
+     "components": [
+      "x",
+      "y",
+      "z"
+     ],
+     "quantity": "internal_force"
+    },
+    "mass": {
+     "file": "step_000099/mass.bin",
+     "dtype": "float64",
+     "shape": [
+      425
+     ],
+     "at": "node",
+     "quantity": "nodal_mass"
+    },
+    "work_density": {
+     "file": "step_000099/work_density.bin",
+     "dtype": "float64",
+     "shape": [
+      256,
+      8
+     ],
+     "at": "point",
+     "quantity": "work_density",
+     "frame": "undeformed"
+    },
+    "plastic_work_density": {
+     "file": "step_000099/plastic_work_density.bin",
+     "dtype": "float64",
+     "shape": [
+      256,
+      8
+     ],
+     "at": "point",
+     "quantity": "plastic_work_density",
+     "frame": "undeformed"
+    }
+   }
+  }
+ ]
+}

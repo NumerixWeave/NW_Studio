@@ -42,7 +42,6 @@ def _guard(info_path: Path) -> None:
 def _sidecar(argv: list[str]) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port")
-    parser.add_argument("--token", required=True)
     parser.add_argument("--owned-pid-file", type=Path, required=True)
     args = parser.parse_args(argv)
 
@@ -67,7 +66,7 @@ def _sidecar(argv: list[str]) -> None:
         time.sleep(0.02)
 
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    print(f"READY 1 {args.token}", flush=True)
+    print("READY 1 stub-token", flush=True)
     _forever()
 
 

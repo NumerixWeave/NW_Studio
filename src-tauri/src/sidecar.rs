@@ -1,22 +1,23 @@
 //! Capability-service (sidecar) lifecycle.
 //!
-//! Runs `<python> -m nw_capabilities serve --port 0 --token <random>` in the
-//! workspace, requires a first stdout line `READY <port> <token>` echoing our
-//! token, binds 127.0.0.1 only, and sends `X-Auth-Token` on every request.
+//! Runs `<python> -m nw_capabilities serve --port 0` in the
+//! workspace, requires a first stdout line `READY <port> <token>`, and sends the token as
+//! `X-Auth-Token` on every request. The service binds 127.0.0.1 only.
 //! stderr and post-READY stdout are drained on tasks so a full pipe never wedges.
 
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+
+use crate::folders::Readable;
+use crate::process::augment_path;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
-
-/// Length (characters) of the URL-safe token handed to the sidecar.
-const TOKEN_LEN: usize = 32;
 
 /// Wait for `READY`; the real server needs ~1.5 s (taichi import), more on a cold disk.
 const SPAWN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -33,6 +34,10 @@ const REQUIRED_CAPABILITY_PROTOCOL_MAJOR: u64 = 1;
 
 const CAPABILITY_SERVICE_NAME: &str = "NumerixWeave capability service";
 const CAPABILITY_MODULE_ARGS: &[&str] = &["-m", "nw_capabilities"];
+
+/// Ties the service and its runs to our end of its stdin pipe. In return, a run survives the
+/// loss of its event stream. Services before protocol 1.1 do not know the option.
+const EXIT_WITH_CLIENT_ARG: &str = "--exit-on-stdin-eof";
 
 /// Target-aware launch failures surfaced as distinct native-shell states.
 #[derive(Debug)]
@@ -129,6 +134,23 @@ impl std::fmt::Display for ProtocolVersion {
     }
 }
 
+impl ProtocolVersion {
+    fn exits_with_client(&self) -> bool {
+        self.major == REQUIRED_CAPABILITY_PROTOCOL_MAJOR && self.minor >= 1
+    }
+
+    /// Whether the service takes a list of folders that it may read.
+    fn reads_folders(&self) -> bool {
+        self.major == REQUIRED_CAPABILITY_PROTOCOL_MAJOR && self.minor >= 4
+    }
+}
+
+/// What the preflight probe says about a usable environment.
+struct Preflight {
+    providers: Vec<String>,
+    protocol: ProtocolVersion,
+}
+
 #[derive(Debug, Deserialize)]
 struct CapabilityHealth {
     status: String,
@@ -145,8 +167,6 @@ pub enum SidecarError {
     NoReady,
     /// The first stdout line did not match `^READY (\d+) (\S+)$`.
     BadReady(String),
-    /// The echoed token did not match the one we generated.
-    TokenMismatch,
     /// No `READY` within [`SPAWN_TIMEOUT`].
     Timeout,
     Io(std::io::Error),
@@ -161,12 +181,6 @@ impl std::fmt::Display for SidecarError {
             }
             SidecarError::BadReady(line) => {
                 write!(f, "first stdout line was not a valid READY line: {line:?}")
-            }
-            SidecarError::TokenMismatch => {
-                write!(
-                    f,
-                    "sidecar echoed a token that does not match the one we sent"
-                )
             }
             SidecarError::Timeout => write!(f, "timed out waiting for the sidecar READY line"),
             SidecarError::Io(e) => write!(f, "I/O error reading sidecar handshake: {e}"),
@@ -233,58 +247,76 @@ pub struct Sidecar {
     log: LogBuffer,
 }
 
-/// Generate a `TOKEN_LEN`-char URL-safe (`[A-Za-z0-9_-]`) random token.
-fn generate_token() -> String {
-    use rand::Rng;
-    // RFC 4648 §5 base64url alphabet.
-    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut rng = rand::thread_rng();
-    (0..TOKEN_LEN)
-        .map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char)
-        .collect()
-}
-
 impl Sidecar {
     /// Spawn the capability service using the selected workspace Python.
-    pub async fn spawn(python: &Path, workspace: &Path) -> Result<Self, BackendLaunchError> {
-        Self::spawn_capability_with_command(python.as_os_str(), CAPABILITY_MODULE_ARGS, workspace)
-            .await
+    ///
+    /// Results go to `run_root`; without it the service removes them when it stops. Cases and
+    /// their files are read from the `readable` folders, when the service knows such a list, and
+    /// from the folder where it starts.
+    pub async fn spawn(
+        python: &Path,
+        workspace: &Path,
+        run_root: Option<&Path>,
+        readable: Option<&Readable>,
+    ) -> Result<Self, BackendLaunchError> {
+        Self::spawn_capability_with_command(
+            python.as_os_str(),
+            CAPABILITY_MODULE_ARGS,
+            workspace,
+            run_root,
+            readable,
+        )
+        .await
     }
 
     /// Probe then launch `program base_args`; tests pass a stub script as `base_args`.
-    pub async fn spawn_capability_with_command<S: AsRef<std::ffi::OsStr>>(
+    pub async fn spawn_capability_with_command<S: AsRef<OsStr>>(
         program: S,
         base_args: &[&str],
         workspace: &Path,
+        run_root: Option<&Path>,
+        readable: Option<&Readable>,
     ) -> Result<Self, BackendLaunchError> {
-        let providers = capability_preflight(program.as_ref(), base_args, workspace).await?;
-        let mut launch_args = Vec::with_capacity(base_args.len() + 1);
-        launch_args.extend_from_slice(base_args);
-        launch_args.push("serve");
-        let mut sidecar = Self::spawn_with_command(program.as_ref(), &launch_args, workspace)
+        let preflight = capability_preflight(program.as_ref(), base_args, workspace).await?;
+        let mut launch_args: Vec<&OsStr> = base_args.iter().map(OsStr::new).collect();
+        launch_args.push(OsStr::new("serve"));
+        if let Some(folder) = run_root {
+            launch_args.push(OsStr::new("--run-root"));
+            launch_args.push(folder.as_os_str());
+        }
+        let readable =
+            readable.filter(|list| preflight.protocol.reads_folders() && !list.folders.is_empty());
+        if let Some(list) = readable {
+            for folder in &list.folders {
+                launch_args.push(OsStr::new("--allowed-root"));
+                launch_args.push(folder.as_os_str());
+            }
+        }
+        if preflight.protocol.exits_with_client() {
+            launch_args.push(OsStr::new(EXIT_WITH_CLIENT_ARG));
+        }
+        let start_in = readable.map_or(workspace, |list| &list.start_in);
+        let mut sidecar = Self::spawn_with_command(program.as_ref(), &launch_args, start_in)
             .await
             .map_err(BackendLaunchError::from)?;
-        sidecar.providers = providers;
+        sidecar.providers = preflight.providers;
         Ok(sidecar)
     }
 
-    /// Spawn `program base_args --port 0 --token <generated>` in `workspace` and
+    /// Spawn `program base_args --port 0` in `workspace` and
     /// complete the READY handshake.
-    pub async fn spawn_with_command<S: AsRef<std::ffi::OsStr>>(
+    pub async fn spawn_with_command<S: AsRef<OsStr>, A: AsRef<OsStr>>(
         program: S,
-        base_args: &[&str],
+        base_args: &[A],
         workspace: &Path,
     ) -> Result<Self, SidecarError> {
-        let token = generate_token();
-
         let mut cmd = Command::new(program);
         cmd.args(base_args)
             .arg("--port")
             .arg("0")
-            .arg("--token")
-            .arg(&token)
             .current_dir(workspace)
-            .stdin(Stdio::null())
+            // Stays open in `child` for as long as the service may run, see EXIT_WITH_CLIENT_ARG.
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
@@ -311,11 +343,8 @@ impl Sidecar {
             Err(_elapsed) => return Err(SidecarError::Timeout),
         };
 
-        let (port, echoed_token) = ready;
-
-        if echoed_token != token {
-            return Err(SidecarError::TokenMismatch);
-        }
+        // The service makes the token. On its command line every program could read it.
+        let (port, token) = ready;
 
         let log = LogBuffer::new();
         let log_for_task = log.clone();
@@ -388,10 +417,10 @@ impl Sidecar {
 }
 
 async fn capability_preflight(
-    program: &std::ffi::OsStr,
+    program: &OsStr,
     base_args: &[&str],
     workspace: &Path,
-) -> Result<Vec<String>, BackendLaunchError> {
+) -> Result<Preflight, BackendLaunchError> {
     let mut command = Command::new(program);
     command
         .args(base_args)
@@ -448,7 +477,10 @@ async fn capability_preflight(
                 .collect::<Vec<_>>();
             providers.sort();
             providers.dedup();
-            Ok(providers)
+            Ok(Preflight {
+                providers,
+                protocol: probe.protocol.provided,
+            })
         }
         "ready" => Err(BackendLaunchError::ProbeFailed(format!(
             "ready probe exited with {}",
@@ -565,25 +597,6 @@ fn send_sigterm(pid: u32) {
 
 #[cfg(not(unix))]
 fn send_sigterm(_pid: u32) {}
-
-/// Prepend Homebrew and `~/.local/bin` to PATH: a Finder-launched app lacks the shell PATH.
-fn augment_path(cmd: &mut Command) {
-    let extra = ["/opt/homebrew/bin", "/usr/local/bin"];
-    let mut parts: Vec<String> = extra.iter().map(|s| s.to_string()).collect();
-    if let Some(home) = std::env::var_os("HOME") {
-        parts.push(
-            Path::new(&home)
-                .join(".local")
-                .join("bin")
-                .to_string_lossy()
-                .into_owned(),
-        );
-    }
-    if let Some(existing) = std::env::var_os("PATH") {
-        parts.push(existing.to_string_lossy().into_owned());
-    }
-    cmd.env("PATH", parts.join(":"));
-}
 
 #[cfg(test)]
 mod tests {
@@ -723,15 +736,6 @@ mod tests {
         .await
         .expect("forced sidecar shutdown completed");
         wait_for_pid_exit(owned_pid).await;
-    }
-
-    #[test]
-    fn token_is_url_safe_and_right_length() {
-        let t = generate_token();
-        assert_eq!(t.len(), TOKEN_LEN);
-        assert!(t
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
     }
 
     #[test]

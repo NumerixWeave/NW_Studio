@@ -6,6 +6,7 @@
  * TypeScript never serializes application YAML.
  */
 
+import { refusalDiagnostics, refusalMessage } from "./run_options.ts";
 import { capabilityRequest } from "./capability_client.ts";
 import type { AppId } from "./app_catalog.ts";
 import {
@@ -28,8 +29,8 @@ import {
   utf8Length,
   type SimulationDocument,
 } from "./document_store.ts";
-import { displayNameFromPath } from "./path_privacy.ts";
-import { openYamlDialog, readTextFile, saveYamlDialog, writeTextFile } from "../tauri.ts";
+import { pathForService, refusedFolder } from "./readable_folders.ts";
+import { pickDocument, pickSavePath, readTextFile, writeTextFile } from "../tauri.ts";
 
 export interface ProtocolTransport {
   request<T>(path: string, body?: unknown): Promise<T>;
@@ -52,10 +53,12 @@ export interface DocumentControllerOptions {
   chooser?: AmbiguityChooser;
 }
 
+/** `folder` is set when the service may not read the document until the user adds that folder. */
 export type OpenDocumentFailure =
-  | { ok: false; reason: "cancelled" | "unrecognized" | "ambiguous-cancelled" | "parse-failed" | "error"; message: string };
+  | { ok: false; reason: "cancelled" | "unrecognized" | "ambiguous-cancelled" | "parse-failed" | "error"; message: string; folder?: string };
 
-export type OpenDocumentSuccess = { ok: true; document: SimulationDocument };
+/** `path` and `text` are the file as it was read; `folder` holds an input that the service may not read yet. */
+export type OpenDocumentSuccess = { ok: true; document: SimulationDocument; path: string; text: string; folder?: string };
 
 export type OpenDocumentResult = OpenDocumentSuccess | OpenDocumentFailure;
 
@@ -73,8 +76,8 @@ export function defaultProtocolTransport(): ProtocolTransport {
 
 export function defaultDocumentFileIo(): DocumentFileIo {
   return {
-    pickOpenPath: () => openYamlDialog(),
-    pickSavePath: (defaultName) => saveYamlDialog(defaultName),
+    pickOpenPath: () => pickDocument(),
+    pickSavePath: (defaultName) => pickSavePath(defaultName),
     readText: (path) => readTextFile(path),
     writeText: (path, contents) => writeTextFile(path, contents),
   };
@@ -99,10 +102,7 @@ export async function openDocument(
 
   const source = {
     format: sourceFormatFromPath(path),
-    // Native picker paths are local Studio state. Capability providers receive
-    // content plus a non-absolute display name so the service path boundary
-    // cannot reject a file the user explicitly selected.
-    path: displayNameFromPath(path),
+    path: pathForService(path),
     byte_length: utf8Length(content),
     sha256: "",
   };
@@ -114,7 +114,7 @@ export async function openDocument(
       source,
     });
   } catch (err) {
-    return { ok: false, reason: "error", message: String(err) };
+    return { ok: false, reason: "error", message: refusalText(err), folder: refusedFolder(err) };
   }
 
   if (!isRecognized(recognition)) {
@@ -157,11 +157,11 @@ export async function openDocument(
       { content, source }
     );
   } catch (err) {
-    return { ok: false, reason: "error", message: String(err) };
+    return { ok: false, reason: "error", message: refusalText(err), folder: refusedFolder(err) };
   }
 
   if (!parsed.ok || parsed.document == null) {
-    return { ok: false, reason: "parse-failed", message: "provider could not parse the document" };
+    return { ok: false, reason: "parse-failed", message: withReasons("the application could not read the document", parsed.diagnostics ?? []) };
   }
 
   let document = documentFromEnvelope(parsed.document, {
@@ -172,14 +172,35 @@ export async function openDocument(
   try {
     const evaluation = await transport.request<EvaluationResult>(
       `/api/apps/${encodeURIComponent(appId)}/documents/evaluate`,
-      { document: toDocumentEnvelopeInput(document) }
+      { document: envelopeForService(document) }
     );
     document = reduceDocument(document, { type: "evaluate", result: evaluation });
   } catch (err) {
-    return { ok: false, reason: "error", message: String(err) };
+    const folder = refusedFolder(err);
+    // An input file is out of reach. The user can still correct its path in the document.
+    if (folder !== "") return { ok: true, document, path, text: content, folder };
+    return { ok: false, reason: "error", message: refusalText(err) };
   }
 
-  return { ok: true, document };
+  return { ok: true, document, path, text: content };
+}
+
+/** The document as the service takes it; an older one refuses the full path of a document. */
+export function envelopeForService(document: SimulationDocument): ReturnType<typeof toDocumentEnvelopeInput> {
+  const envelope = toDocumentEnvelopeInput(document);
+  const path = envelope.source?.path;
+  return envelope.source && path ? { ...envelope, source: { ...envelope.source, path: pathForService(path) } } : envelope;
+}
+
+/** What the service says about a document it refuses, with the fields at fault. */
+function refusalText(err: unknown): string {
+  return withReasons(refusalMessage(err), refusalDiagnostics(err).document);
+}
+
+function withReasons(message: string, findings: readonly { message: string; pointer?: string }[]): string {
+  const shown = findings.slice(0, 3).map((item) => (item.pointer ? `${item.pointer}: ${item.message}` : item.message));
+  if (findings.length > shown.length) shown.push(`and ${findings.length - shown.length} more`);
+  return shown.length === 0 ? message : `${message} (${shown.join("; ")})`;
 }
 
 export async function saveDocument(
@@ -201,14 +222,16 @@ export async function saveDocument(
     rendered = await transport.request<RenderResult>(
       `/api/apps/${encodeURIComponent(document.appId)}/documents/render`,
       {
-        document: toDocumentEnvelopeInput(document),
+        // The text does not depend on where the document is, and that may be a folder which the
+        // service must not read.
+        document: { ...toDocumentEnvelopeInput(document), source: null },
         format: sourceFormatFromPath(path),
         profile: "canonical",
         use_normalized: false,
       }
     );
   } catch (err) {
-    return { ok: false, reason: "error", message: String(err) };
+    return { ok: false, reason: "error", message: refusalText(err) };
   }
 
   try {
@@ -217,18 +240,27 @@ export async function saveDocument(
     return { ok: false, reason: "error", message: String(err) };
   }
 
+  // An example names its input files relative to the provider's folder, which a new file does not change.
+  const inputs = inputFolder(document) === null ? path : document.source!.path!;
   const next = reduceDocument(document, {
     type: "saved",
     path,
     rendered: rendered.text,
     source: {
       format: rendered.format,
-      path: displayNameFromPath(path),
+      path: inputs,
       byte_length: utf8Length(rendered.text),
       sha256: "",
     },
   });
   return { ok: true, path, text: rendered.text, document: next };
+}
+
+/** Provider folder that relative input files of a document from an example are read from. */
+export function inputFolder(document: SimulationDocument): string | null {
+  const path = document.source?.path ?? "";
+  const end = path.lastIndexOf("/");
+  return end > 0 && !/^(\/|[A-Za-z]:)/.test(path) ? path.slice(0, end) : null;
 }
 
 function saveDefaultName(document: SimulationDocument): string {

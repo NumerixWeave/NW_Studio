@@ -104,7 +104,7 @@ describe("packaged three-app generic run pane", () => {
         resolveContainedPath: async () => {
           throw new Error("service-issued artifacts do not use caller roots");
         },
-        openPath: async (path) => {
+        showPath: async (path) => {
           opened.push(path);
         },
       },

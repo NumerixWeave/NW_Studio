@@ -11,6 +11,15 @@ import { cloneJson, jsonEqual, type JsonPatchOp } from "../platform/document_sto
 import { projectFieldState, projectOptionState } from "../platform/field_state.ts";
 import type { FormState, ValidateResponse } from "../types.ts";
 import {
+  fitsVariant,
+  inferVariant,
+  isLiteralAllowed,
+  tagOfVariant,
+  type UnionSchema,
+  type VariantInfo,
+} from "./schema_union.ts";
+import { decorateControl } from "../ui/components.ts";
+import {
   classifySchema,
   emptyValueForKind,
   annotationUnit,
@@ -21,10 +30,12 @@ import {
   renderBooleanControl,
   renderConstControl,
   renderEnumControl,
+  renderExperimentalBadge,
   renderForbiddenControl,
   renderJsonControl,
   renderNullToggle,
   renderNumberControl,
+  renderOptionalBlockField,
   renderRemoveButton,
   renderStringControl,
   renderUnsupportedControl,
@@ -43,15 +54,40 @@ import {
   patchesToSet,
   pointerAncestors,
 } from "./schema_pointer.ts";
-import { resolveSchema, type JsonSchema, type JsonSchemaObject } from "./schema_resolver.ts";
+import {
+  mergeSchemas,
+  resolveSchema,
+  type JsonSchema,
+  type JsonSchemaObject,
+  type ResolveResult,
+} from "./schema_resolver.ts";
+import { createMoreSection, forgetList, placeField, type CompactView, type MoreSection } from "./compact_view.ts";
+import { experimentalValues, isExperimentalField } from "./experimental.ts";
 
 const DEFAULT_DEBOUNCE_MS = 300;
+/** Marks the variant last shown for a pointer, next to the user's own choices; no pointer starts like this. */
+const SHOWN_VARIANT = "shown:";
 
 export interface SchemaEditorOptions {
   schema: JsonSchema;
   /** Root document schema used to resolve local references from a mounted subschema. */
   rootSchema?: JsonSchema;
   document: unknown;
+  /**
+   * Pointer of `document` inside the whole configuration. Controls carry whole-configuration
+   * pointers, so ids stay unique on a page and provider states and errors find their field.
+   * Patches stay relative to `document`.
+   */
+  basePointer?: string;
+  /** Prefix that keeps element ids unique when a page shows the same field twice. */
+  idScope?: string;
+  /**
+   * Variant the user picked per union pointer. The owner of the page keeps it, because the
+   * editor is mounted again after every evaluation.
+   */
+  variantChoices?: Map<string, number>;
+  /** Keep less important fields in closed sections; without it every field is in view. */
+  compact?: CompactView;
   container: HTMLElement;
   diagnostics?: Diagnostic[];
   uiState?: readonly UiStateRef[];
@@ -69,6 +105,8 @@ export interface SchemaEditorBinding {
   unboundIssues(): Diagnostic[];
   scheduleValidate(): void;
   workingCopy(): unknown;
+  /** Show a value that was changed elsewhere; undefined means absent. */
+  setValue(value: unknown): void;
 }
 
 interface RenderCtx {
@@ -84,8 +122,11 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
   const schemaRoot = options.rootSchema ?? options.schema;
   const original = options.document;
   const originalSnapshot = cloneJson(original);
-  let working = cloneJson(original);
+  const base = options.basePointer ?? "";
+  let working = placeAt(base, cloneJson(original));
   const pathIndex = new Map<string, HTMLElement>();
+  const chosenVariants = options.variantChoices ?? new Map<string, number>();
+  const variantInfo = new WeakMap<JsonSchemaObject, VariantInfo>();
   let unbound: Diagnostic[] = [];
   const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const validateOnChange = options.validateOnChange ?? Boolean(options.validate);
@@ -96,7 +137,11 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     applyDiagnostics,
     unboundIssues: () => unbound,
     scheduleValidate,
-    workingCopy: () => working,
+    workingCopy: () => getAtPointer(working, base).value,
+    setValue: (value) => {
+      working = placeAt(base, cloneJson(value));
+      rebuild();
+    },
   };
 
   function scheduleValidate(): void {
@@ -110,10 +155,9 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
 
   async function runValidate(): Promise<void> {
     if (!options.validate) return;
+    const value = getAtPointer(working, base).value;
     const config =
-      working !== null && typeof working === "object" && !Array.isArray(working)
-        ? (working as FormState)
-        : {};
+      value !== null && typeof value === "object" && !Array.isArray(value) ? (value as FormState) : {};
     try {
       const response = await options.validate(config);
       options.onValidated?.(response);
@@ -125,8 +169,8 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
   function commit(ops: JsonPatchOp[], pointer: string, value: unknown): void {
     if (ops.length === 0) return;
     working = applyPatches(working, ops);
-    options.onPatch?.(ops);
-    options.onStateChange?.(pointer, value as never);
+    options.onPatch?.(ops.map((op) => ({ ...op, path: op.path.slice(base.length) })));
+    options.onStateChange?.(pointer.slice(base.length), value as never);
     if (!jsonEqual(original, originalSnapshot)) {
       throw new Error("schema editor mutated the input document");
     }
@@ -155,7 +199,16 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
   }
 
   function onRemove(pointer: string): void {
+    if (pointer === "") {
+      commit(patchesToSet(working, "", null), pointer, null);
+      return;
+    }
     commit(patchesToRemove(working, pointer), pointer, undefined);
+  }
+
+  function isListItem(pointer: string): boolean {
+    const parent = parentPointer(pointer);
+    return parent !== null && Array.isArray(getAtPointer(working, parent).value);
   }
 
   function leafOptions(
@@ -171,7 +224,8 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     });
     return {
       pointer,
-      label: schemaLabel(schema, fallbackLabel),
+      idScope: options.idScope,
+      label: labelAt(pointer, schema, fallbackLabel),
       required: ctx.required,
       readOnly: projected.readOnly,
       enabled: projected.enabled,
@@ -186,12 +240,30 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
       valueExists: value.exists,
       pathIndex,
       onSet,
-      onRemove,
+      onRemove: (target) => {
+        // Taking an element out of a list would move the elements after it to other fields.
+        if (isListItem(target)) onSet(target, null);
+        else onRemove(target);
+      },
       reason: projected.reason,
-      maturity: projected.maturity,
+      maturity: projected.maturity ?? (isExperimentalField(schema) ? "experimental" : null),
       fieldState: projected.state,
-      optionStateFor: (optionValue) => projectOptionState(options.uiState, pointer, optionValue),
+      choices: options.compact?.choicesOf(pointer),
+      optionStateFor: (optionValue) => {
+        const state = projectOptionState(options.uiState, pointer, optionValue);
+        const marked = experimentalValues(schema).some((entry) => Object.is(entry, optionValue));
+        return marked && state.kind === "enabled" ? { ...state, kind: "experimental" } : state;
+      },
     };
+  }
+
+  function labelAt(pointer: string, schema: JsonSchemaObject, fallbackLabel: string): string {
+    const given = pointer === base ? undefined : options.compact?.labelOf(pointer);
+    return given ?? schemaLabel(schema, fallbackLabel);
+  }
+
+  function controlIdSafe(pointer: string): string {
+    return `${options.idScope ?? ""}${controlIdFromPointer(pointer)}`;
   }
 
   function dropIndex(prefix: string): void {
@@ -214,10 +286,10 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     ctx: RenderCtx,
     fallbackLabel: string
   ): void {
-    const resolved = resolveSchema(schemaRoot, schema, {
-      schemaPointer,
-      refStack: ctx.refStack,
-    });
+    const resolved = resolveOptionalBlock(
+      resolveSchema(schemaRoot, schema, { schemaPointer, refStack: ctx.refStack }),
+      ctx.refStack
+    );
     if (resolved.issues.length > 0) {
       parent.appendChild(renderUnsupportedControl(valuePointer, resolved.issues, pathIndex));
       return;
@@ -240,14 +312,47 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
       return;
     }
 
-    const classified = classifySchema(resolved.schema, identity);
+    const shown = withoutTypeName(resolved.schema, identity);
+    const classified = classify(shown, identity);
     const nextCtx: RenderCtx = {
       ...ctx,
       readOnly: ctx.readOnly || (asObjectSchema(resolved.schema).readOnly === true),
       renderStack: identity ? [...ctx.renderStack, identity] : ctx.renderStack,
       refStack: identity ? [...ctx.refStack, identity] : ctx.refStack,
     };
-    renderClassified(classified, resolved.schema, identity, valuePointer, parent, nextCtx, fallbackLabel);
+    renderClassified(classified, shown, identity, valuePointer, parent, nextCtx, fallbackLabel);
+  }
+
+  /**
+   * `Block | null` holds a reference that must be resolved before the block can be shown as
+   * fields. The label then falls back to the field name, not the name of the block's type.
+   */
+  function resolveOptionalBlock(resolved: ResolveResult, refStack: string[]): ResolveResult {
+    const outer = resolved.schema;
+    if (resolved.issues.length > 0 || typeof outer !== "object" || outer.discriminator) return resolved;
+    const key = Array.isArray(outer.anyOf) ? "anyOf" : "oneOf";
+    const arms = outer[key] ?? [];
+    const blocks = arms.filter((arm) => !(typeof arm === "object" && arm.type === "null"));
+    const block = blocks[0];
+    if (blocks.length !== 1 || typeof block !== "object" || typeof block.$ref !== "string") return resolved;
+    const inner = resolveSchema(schemaRoot, block, {
+      schemaPointer: `${resolved.targetPointer}/${key}/${arms.indexOf(block)}`,
+      refStack,
+    });
+    if (inner.issues.length > 0) return inner;
+    const { [key]: _arms, ...siblings } = outer;
+    const merged = mergeSchemas(inner.schema, siblings);
+    if (typeof merged !== "object") return resolved;
+    const { title: _typeName, ...rest } = merged;
+    return {
+      ...inner,
+      schema: {
+        ...rest,
+        ...(outer.title ? { title: outer.title } : {}),
+        ...(arms.length > blocks.length ? { nullable: true } : {}),
+      },
+      recursive: resolved.recursive || inner.recursive,
+    };
   }
 
   function renderClassified(
@@ -272,6 +377,10 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     }
 
     if (classified.nullable && classified.kind !== "scalar") {
+      if (isContainer(classified) && (obj.default === undefined || obj.default === null)) {
+        renderOptionalContainer(classified, obj, schemaPointer, valuePointer, parent, ctx, fallbackLabel);
+        return;
+      }
       const wrapOpts = leafOptions(valuePointer, obj, found, ctx, fallbackLabel);
       wrapOpts.nullable = true;
       parent.appendChild(
@@ -325,6 +434,64 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     }
   }
 
+  /** A block that may be left out: "Add" creates it, "Remove" takes it out of the document. */
+  function renderOptionalContainer(
+    classified: ClassifiedSchema,
+    obj: JsonSchemaObject,
+    schemaPointer: string,
+    valuePointer: string,
+    parent: HTMLElement,
+    ctx: RenderCtx,
+    fallbackLabel: string
+  ): void {
+    const found = getAtPointer(working, valuePointer);
+    const present = found.value !== null && found.value !== undefined;
+    const label = labelAt(valuePointer, obj, fallbackLabel);
+    if (!present && classified.kind === "object") {
+      const opts = leafOptions(valuePointer, obj, found, ctx, fallbackLabel);
+      const add = renderAddButton(`Add ${label}`, () => {
+        if (opts.readOnly || opts.enabled === false) return;
+        onSet(valuePointer, {});
+        rebuild();
+        const first = pathIndex.get(valuePointer)?.querySelector<HTMLElement>("input, select, textarea");
+        const more = first?.closest<HTMLDetailsElement>("details.nw-more");
+        if (more) more.open = true;
+        first?.focus();
+      });
+      add.setAttribute("data-add-block", valuePointer);
+      add.disabled = opts.readOnly || opts.enabled === false;
+      const field = renderOptionalBlockField(opts, add);
+      parent.appendChild(field);
+      return;
+    }
+    const host = document.createElement("div");
+    renderClassified(
+      { ...classified, nullable: false } as ClassifiedSchema,
+      obj,
+      schemaPointer,
+      valuePointer,
+      host,
+      ctx,
+      fallbackLabel
+    );
+    if (present) {
+      const remove = renderRemoveButton(() => {
+        if (ctx.readOnly) return;
+        onRemove(valuePointer);
+        rebuild();
+        pathIndex.get(valuePointer)?.focus();
+      });
+      remove.setAttribute("data-remove-block", valuePointer);
+      remove.setAttribute("aria-label", `Remove ${label}`);
+      remove.disabled = ctx.readOnly;
+      const fieldset = host.querySelector("fieldset");
+      const legend = fieldset?.querySelector(":scope > legend");
+      if (legend) legend.after(remove);
+      else host.prepend(remove);
+    }
+    parent.append(...host.childNodes);
+  }
+
   function renderScalar(
     classified: Extract<ClassifiedSchema, { kind: "scalar" }>,
     obj: JsonSchemaObject,
@@ -349,6 +516,7 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
           return out;
         }
         default:
+          if (opts.choices) return renderEnumControl(opts, withCurrent(opts.choices.map((entry) => entry.value), opts.value));
           return renderStringControl({ ...opts, format: classified.string?.format ?? opts.format });
       }
     };
@@ -359,7 +527,12 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     parent.appendChild(inner());
   }
 
-  function makeFieldset(pointer: string, legendText: string, kind: string): HTMLFieldSetElement {
+  function makeFieldset(
+    pointer: string,
+    legendText: string,
+    kind: string,
+    schema: JsonSchemaObject
+  ): HTMLFieldSetElement {
     const fieldset = document.createElement("fieldset");
     fieldset.className = "form-group form-object nw-fieldset schema-object";
     fieldset.setAttribute("data-pointer", pointer);
@@ -367,7 +540,20 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     fieldset.setAttribute("data-schema-kind", kind);
     const legend = document.createElement("legend");
     legend.textContent = legendText;
+    const projected = projectFieldState(options.uiState, pointer);
+    if (isExperimentalField(schema) || projected.maturity === "experimental") {
+      legend.appendChild(renderExperimentalBadge());
+      fieldset.setAttribute("data-field-maturity", "experimental");
+    }
     fieldset.appendChild(legend);
+    if (schema.description) {
+      const hint = document.createElement("p");
+      hint.className = "nw-field__hint";
+      hint.id = controlIdSafe(`${pointer}-hint`);
+      hint.textContent = schema.description;
+      fieldset.setAttribute("aria-describedby", hint.id);
+      fieldset.appendChild(hint);
+    }
     pathIndex.set(pointer, fieldset);
     return fieldset;
   }
@@ -387,22 +573,24 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
           host.setAttribute("data-schema-kind", "object");
           return host;
         })()
-      : makeFieldset(valuePointer, schemaLabel(obj, fallbackLabel), "object");
-    if (!ctx.bare && obj.description) {
-      const hint = document.createElement("p");
-      hint.className = "nw-field__hint";
-      hint.textContent = obj.description;
-      fieldset.appendChild(hint);
-    }
+      : makeFieldset(valuePointer, labelAt(valuePointer, obj, fallbackLabel), "object", obj);
     const required = new Set(classified.required);
     const skip = ctx.skipProperties ?? new Set<string>();
+    const more: { section: MoreSection | null; pointers: string[] } = { section: null, pointers: [] };
     for (const [name, childSchema] of Object.entries(classified.properties)) {
       if (skip.has(name)) continue;
+      const childPointer = joinPointer(valuePointer, name);
+      let host: HTMLElement = fieldset;
+      if (options.compact && !staysInView(options.compact, childPointer, childSchema, required.has(name))) {
+        more.section ??= createMoreSection(options.compact, valuePointer);
+        more.pointers.push(childPointer);
+        host = more.section.body;
+      }
       renderNode(
         childSchema,
         `${schemaPointer}/properties/${encodeToken(name)}`,
-        joinPointer(valuePointer, name),
-        fieldset,
+        childPointer,
+        host,
         {
           ...ctx,
           required: required.has(name),
@@ -440,7 +628,35 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
         }, key);
       }
     }
+    if (more.section) {
+      more.section.finish(more.pointers.length, more.pointers.filter(hasProblem).length);
+      fieldset.appendChild(more.section.root);
+    }
     return fieldset;
+  }
+
+  function hasProblem(pointer: string): boolean {
+    return (options.diagnostics ?? []).some(
+      (item) =>
+        item.severity === "error" && (item.pointer === pointer || item.pointer?.startsWith(`${pointer}/`) === true)
+    );
+  }
+
+  function staysInView(view: CompactView, pointer: string, schema: JsonSchema, required: boolean): boolean {
+    return (
+      placeField(view, pointer, () => {
+        if (required || hasProblem(pointer)) return true;
+        const found = getAtPointer(working, pointer);
+        if (found.exists) return found.value !== null;
+        // An absent block is an offer to add something, which can wait.
+        return view.isEssential(pointer) && !isBlock(schema);
+      }) === "main"
+    );
+  }
+
+  function isBlock(schema: JsonSchema): boolean {
+    const resolved = resolveOptionalBlock(resolveSchema(schemaRoot, schema, { schemaPointer: "" }), []);
+    return isContainer(classifySchema(resolved.schema, resolved.targetPointer));
   }
 
   function currentObject(pointer: string): Record<string, unknown> {
@@ -464,7 +680,7 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     ctx: RenderCtx,
     fallbackLabel: string
   ): HTMLElement {
-    const fieldset = makeFieldset(valuePointer, schemaLabel(obj, fallbackLabel), "map");
+    const fieldset = makeFieldset(valuePointer, labelAt(valuePointer, obj, fallbackLabel), "map", obj);
     const entries = currentObject(valuePointer);
     const keys = Object.keys(entries);
     const rows = document.createElement("div");
@@ -481,15 +697,19 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
       keyInput.type = "text";
       keyInput.id = controlIdSafe(keyId);
       keyInput.value = key;
+      decorateControl(keyInput);
       if (classified.keyPattern) keyInput.pattern = classified.keyPattern;
       keyLabel.htmlFor = keyInput.id;
       keyInput.addEventListener("change", () => {
         const nextKey = keyInput.value;
-        if (!nextKey || nextKey === key) return;
-        const value = entries[key];
         const next = currentObject(valuePointer);
+        const taken = nextKey !== key && Object.prototype.hasOwnProperty.call(next, nextKey);
+        keyInput.setAttribute("aria-invalid", String(taken));
+        keyInput.title = taken ? `The key ${nextKey} is already in use.` : "";
+        if (taken || !nextKey || nextKey === key) return;
+        const value = next[key];
         delete next[key];
-        next[nextKey] = value as unknown;
+        next[nextKey] = value;
         onSet(valuePointer, next);
         rebuild();
       });
@@ -513,6 +733,7 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     addLabel.textContent = "New key";
     const addInput = document.createElement("input");
     addInput.type = "text";
+    decorateControl(addInput);
     addInput.id = controlIdSafe(`${valuePointer}-new-key`);
     addLabel.htmlFor = addInput.id;
     const addBtn = renderAddButton("Add entry", () => {
@@ -520,7 +741,7 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
       if (!key) return;
       const next = currentObject(valuePointer);
       if (Object.prototype.hasOwnProperty.call(next, key)) return;
-      next[key] = emptyValueForKind(classifySchema(classified.values, schemaPointer));
+      next[key] = emptyValueForKind(describeVariant(classified.values).kind);
       onSet(valuePointer, next);
       rebuild();
     });
@@ -538,7 +759,7 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     ctx: RenderCtx,
     fallbackLabel: string
   ): HTMLElement {
-    const fieldset = makeFieldset(valuePointer, schemaLabel(obj, fallbackLabel), "array");
+    const fieldset = makeFieldset(valuePointer, labelAt(valuePointer, obj, fallbackLabel), "array", obj);
     const rows = document.createElement("div");
     rows.className = "form-array-rows";
     fieldset.appendChild(rows);
@@ -550,7 +771,8 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
       const remove = renderRemoveButton(() => {
         const next = currentArray(valuePointer);
         next.splice(index, 1);
-        if (next.length === 0) onRemove(valuePointer);
+        forgetList(options.compact, valuePointer);
+        if (next.length === 0 && !isListItem(valuePointer)) onRemove(valuePointer);
         else onSet(valuePointer, next);
         rebuild();
       });
@@ -559,12 +781,12 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
       renderNode(classified.items, `${schemaPointer}/items`, joinPointer(valuePointer, String(index)), row, {
         ...ctx,
         required: false,
-      }, String(index));
+      }, isScalarKind(describeVariant(classified.items).kind) ? String(index) : `${labelAt(valuePointer, obj, fallbackLabel)} ${index + 1}`);
       rows.appendChild(row);
     });
     const add = renderAddButton("Add", () => {
       const next = currentArray(valuePointer);
-      next.push(emptyValueForKind(classifySchema(classified.items, `${schemaPointer}/items`)));
+      next.push(emptyValueForKind(describeVariant(classified.items).kind));
       onSet(valuePointer, next);
       rebuild();
     });
@@ -582,7 +804,7 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     ctx: RenderCtx,
     fallbackLabel: string
   ): HTMLElement {
-    const fieldset = makeFieldset(valuePointer, schemaLabel(obj, fallbackLabel), "tuple");
+    const fieldset = makeFieldset(valuePointer, labelAt(valuePointer, obj, fallbackLabel), "tuple", obj);
     classified.prefix.forEach((itemSchema, index) => {
       renderNode(itemSchema, `${schemaPointer}/prefixItems/${index}`, joinPointer(valuePointer, String(index)), fieldset, {
         ...ctx,
@@ -600,7 +822,7 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
       const add = renderAddButton("Add", () => {
         const next = currentArray(valuePointer);
         while (next.length < classified.prefix.length) next.push(null);
-        next.push(emptyValueForKind(classifySchema(classified.rest as JsonSchema, `${schemaPointer}/items`)));
+        next.push(emptyValueForKind(describeVariant(classified.rest as JsonSchema).kind));
         onSet(valuePointer, next);
         rebuild();
       });
@@ -610,85 +832,40 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     return fieldset;
   }
 
-  function variantTitle(schema: JsonSchema, index: number): string {
-    const resolved = resolveSchema(schemaRoot, schema, { schemaPointer: "" });
-    const obj = asObjectSchema(resolved.schema);
-    if (obj.title) return obj.title;
-    if (Object.prototype.hasOwnProperty.call(obj, "const")) return String(obj.const);
-    if (Array.isArray(obj.enum) && obj.enum.length === 1) return String(obj.enum[0]);
+  /** `classifySchema` with the variants of a union resolved, so references count by their target. */
+  function classify(schema: JsonSchema, schemaPointer: string): ClassifiedSchema {
+    const classified = classifySchema(schema, schemaPointer);
+    if (classified.kind !== "union") return classified;
+    const scalar = classified.variants.every((variant) => isScalarKind(describeVariant(variant).kind));
+    return { ...classified, scalar };
+  }
+
+  function describeVariant(authored: JsonSchema): VariantInfo {
+    const known = typeof authored === "object" ? variantInfo.get(authored) : undefined;
+    if (known) return known;
+    const resolved = resolveSchema(schemaRoot, authored, { schemaPointer: "" });
+    const info: VariantInfo = {
+      authored,
+      schema: asObjectSchema(resolved.schema),
+      kind: classifySchema(resolved.schema, resolved.targetPointer),
+    };
+    if (typeof authored === "object") variantInfo.set(authored, info);
+    return info;
+  }
+
+  function variantTitle(variant: VariantInfo, index: number): string {
+    const { schema, kind } = variant;
+    if (schema.title) return schema.title;
+    if (Object.prototype.hasOwnProperty.call(schema, "const")) return String(schema.const);
+    if (Array.isArray(schema.enum) && schema.enum.length === 1) return String(schema.enum[0]);
+    if (kind.kind === "scalar") return kind.type === "string" ? "text" : kind.type;
+    if (kind.kind === "tuple") return `list of ${kind.prefix.length}`;
+    if (kind.kind === "array") {
+      const inner = describeVariant(kind.items);
+      return inner.kind.kind === "scalar" || inner.schema.title ? `list of ${variantTitle(inner, 0)}` : "list of lists";
+    }
+    if (kind.kind === "map") return "free entries";
     return `Variant ${index + 1}`;
-  }
-
-  function discriminatorValue(classified: Extract<ClassifiedSchema, { kind: "union" }>, index: number): unknown {
-    const disc = classified.discriminator;
-    if (disc?.mapping) {
-      const keys = Object.keys(disc.mapping);
-      const key = keys[index];
-      if (key !== undefined) return key;
-    }
-    const variant = resolveSchema(schemaRoot, classified.variants[index] as JsonSchema, { schemaPointer: "" });
-    const obj = asObjectSchema(variant.schema);
-    if (disc) {
-      const prop = obj.properties?.[disc.propertyName];
-      if (prop && typeof prop === "object" && prop !== null) {
-        if (Object.prototype.hasOwnProperty.call(prop, "const")) return prop.const;
-        if (Array.isArray(prop.enum) && prop.enum.length === 1) return prop.enum[0];
-      }
-    }
-    return variantTitle(classified.variants[index] as JsonSchema, index);
-  }
-
-  function inferUnionIndex(
-    classified: Extract<ClassifiedSchema, { kind: "union" }>,
-    value: unknown
-  ): number {
-    if (value === undefined || value === null) return -1;
-    const disc = classified.discriminator;
-    if (disc && value !== null && typeof value === "object" && !Array.isArray(value)) {
-      const tag = (value as Record<string, unknown>)[disc.propertyName];
-      if (tag !== undefined) {
-        if (disc.mapping) {
-          const mapped = Object.entries(disc.mapping).findIndex(([key]) => key === String(tag));
-          if (mapped >= 0) return mapped;
-        }
-        for (let i = 0; i < classified.variants.length; i += 1) {
-          if (Object.is(discriminatorValue(classified, i), tag) || String(discriminatorValue(classified, i)) === String(tag)) {
-            return i;
-          }
-        }
-      }
-    }
-    if (classified.scalar) {
-      for (let i = 0; i < classified.variants.length; i += 1) {
-        const vs = resolveSchema(schemaRoot, classified.variants[i] as JsonSchema, { schemaPointer: "" });
-        const cls = classifySchema(vs.schema, vs.targetPointer);
-        if (cls.kind === "const" && Object.is(cls.value, value)) return i;
-        if (cls.kind === "enum" && cls.values.some((v) => Object.is(v, value))) return i;
-        if (cls.kind === "scalar") {
-          if (cls.type === "string" && typeof value === "string") return i;
-          if (cls.type === "number" && typeof value === "number" && !Number.isInteger(value)) return i;
-          if (cls.type === "integer" && typeof value === "number" && Number.isInteger(value)) return i;
-          if (cls.type === "boolean" && typeof value === "boolean") return i;
-        }
-      }
-    }
-    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-      const keys = Object.keys(value as Record<string, unknown>);
-      let best = -1;
-      let bestScore = 0;
-      classified.variants.forEach((variant, i) => {
-        const vs = resolveSchema(schemaRoot, variant, { schemaPointer: "" });
-        const obj = asObjectSchema(vs.schema);
-        const names = new Set(Object.keys(obj.properties ?? {}));
-        const score = keys.filter((k) => names.has(k)).length;
-        if (score > bestScore) {
-          bestScore = score;
-          best = i;
-        }
-      });
-      if (bestScore > 0) return best;
-    }
-    return -1;
   }
 
   function renderUnion(
@@ -701,9 +878,13 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
   ): HTMLElement {
     const found = getAtPointer(working, valuePointer);
     if (classified.scalar) {
+      if (found.value !== null && typeof found.value === "object") {
+        // A text control would replace the whole value with the first character typed.
+        return renderJsonControl(leafOptions(valuePointer, obj, found, ctx, fallbackLabel));
+      }
       return renderScalarUnion(classified, obj, valuePointer, ctx, fallbackLabel, found);
     }
-    const fieldset = makeFieldset(valuePointer, schemaLabel(obj, fallbackLabel), "union");
+    const fieldset = makeFieldset(valuePointer, labelAt(valuePointer, obj, fallbackLabel), "union", obj);
     const selectId = `${valuePointer}-variant`;
     const label = document.createElement("label");
     label.textContent = classified.discriminator?.propertyName ?? "Variant";
@@ -711,7 +892,13 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     select.id = controlIdSafe(selectId);
     label.htmlFor = select.id;
     select.setAttribute("data-union-tag", valuePointer);
-    const inferred = inferUnionIndex(classified, found.exists ? found.value : undefined);
+    const variants = classified.variants.map(describeVariant);
+    const current = found.exists ? found.value : undefined;
+    // A value that is cleared while it is edited keeps the control it was shown with.
+    const shownKey = `${SHOWN_VARIANT}${valuePointer}`;
+    const chosen = chosenVariants.get(valuePointer) ?? (current == null ? chosenVariants.get(shownKey) : undefined);
+    const inferred = inferVariant(classified, variants, current, chosen, describeVariant);
+    if (current != null && inferred >= 0) chosenVariants.set(shownKey, inferred);
     if (inferred < 0) {
       const placeholder = document.createElement("option");
       placeholder.value = "";
@@ -720,7 +907,7 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
       placeholder.selected = true;
       select.appendChild(placeholder);
     }
-    classified.variants.forEach((variant, index) => {
+    variants.forEach((variant, index) => {
       const opt = document.createElement("option");
       opt.value = String(index);
       opt.textContent = variantTitle(variant, index);
@@ -753,38 +940,58 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
 
     select.addEventListener("change", () => {
       const index = Number(select.value);
-      if (!Number.isInteger(index)) return;
-      if (classified.discriminator) {
-        const tag = discriminatorValue(classified, index);
-        const discPointer = joinPointer(valuePointer, classified.discriminator.propertyName);
-        onSet(discPointer, tag);
-      } else {
-        const current = currentObject(valuePointer);
-        const keep = new Set(
-          Object.keys(
-            asObjectSchema(
-              resolveSchema(schemaRoot, classified.variants[index] as JsonSchema, { schemaPointer: "" }).schema
-            ).properties ?? {}
-          )
-        );
-        const sibling = new Set<string>();
-        classified.variants.forEach((variant, i) => {
-          if (i === index) return;
-          for (const name of Object.keys(
-            asObjectSchema(resolveSchema(schemaRoot, variant, { schemaPointer: "" }).schema).properties ?? {}
-          )) {
-            if (!keep.has(name)) sibling.add(name);
-          }
-        });
-        const next = { ...current };
-        for (const key of sibling) delete next[key];
-        onSet(valuePointer, next);
+      const target = variants[index];
+      if (!Number.isInteger(index) || !target) return;
+      chosenVariants.set(valuePointer, index);
+      const held = getAtPointer(working, valuePointer);
+      const isObject = target.kind.kind === "object" || target.kind.kind === "map";
+      if (isObject) {
+        onSet(valuePointer, objectForVariant(classified, variants, index, currentObject(valuePointer)));
+      } else if (!held.exists || !fitsVariant(target, held.value, describeVariant)) {
+        const empty = emptyValueForKind(target.kind);
+        // Without an empty value of this type, the document changes only when the user enters one.
+        if (empty === null) {
+          paint(index);
+          return;
+        }
+        onSet(valuePointer, empty);
       }
       rebuild();
     });
 
     if (inferred >= 0) paint(inferred);
     return fieldset;
+  }
+
+  /**
+   * Keep what the new variant also has and accepts, drop keys that only other variants have, and set
+   * the tag and every required value that the schema fixes: a form shows those but nobody can enter them.
+   */
+  function objectForVariant(
+    classified: UnionSchema,
+    variants: readonly VariantInfo[],
+    index: number,
+    current: Record<string, unknown>
+  ): Record<string, unknown> {
+    const target = variants[index]?.schema;
+    const kept = target?.properties ?? {};
+    const next = { ...current };
+    for (const variant of variants) {
+      for (const name of Object.keys(variant.schema.properties ?? {})) {
+        const own = Object.prototype.hasOwnProperty.call(kept, name) ? kept[name] : undefined;
+        if (own === undefined) delete next[name];
+        else if (name in next && !isLiteralAllowed(describeVariant(own).kind, next[name])) delete next[name];
+      }
+    }
+    for (const name of target?.required ?? []) {
+      const own = Object.prototype.hasOwnProperty.call(kept, name) ? kept[name] : undefined;
+      const kind = own === undefined ? undefined : describeVariant(own).kind;
+      if (kind?.kind === "const") next[name] = kind.value;
+    }
+    if (classified.discriminator) {
+      next[classified.discriminator.propertyName] = tagOfVariant(classified, variants, index);
+    }
+    return next;
   }
 
   function renderScalarUnion(
@@ -808,7 +1015,7 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     opts.onSet = (_pointer, rawValue) => {
       const raw = String(rawValue ?? "").trim();
       if (raw === "") {
-        onRemove(valuePointer);
+        opts.onRemove(valuePointer);
         return;
       }
       if (literals.includes(raw)) {
@@ -839,7 +1046,7 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
     unboundHost.setAttribute("data-schema-unbound-issues", "");
     unboundHost.hidden = unbound.length === 0;
     options.container.appendChild(unboundHost);
-    renderNode(options.schema, "", "", options.container, {
+    renderNode(options.schema, "", base, options.container, {
       required: false,
       readOnly: false,
       renderStack: [],
@@ -901,19 +1108,19 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
         unbound.push(diagnostic);
         continue;
       }
-      const control =
-        target.matches("input, select, textarea")
-          ? target
-          : target.querySelector<HTMLElement>("input, select, textarea") ?? target;
+      // An error of a whole block belongs to the block, not to the first field inside it.
+      const control = target;
       control.setAttribute("aria-invalid", "true");
       control.classList.add("error");
-      const msgId = messageIdFromPointer(pointer);
+      const msgId = `${options.idScope ?? ""}${messageIdFromPointer(pointer)}`;
       let message = options.container.querySelector<HTMLElement>(`#${cssEscape(msgId)}`);
       if (!message) {
         message = document.createElement("small");
         message.className = "nw-field__message";
         message.id = msgId;
-        control.insertAdjacentElement("afterend", message);
+        const legend = control.querySelector(":scope > legend");
+        if (legend) legend.after(message);
+        else control.insertAdjacentElement("afterend", message);
       }
       message.hidden = false;
       message.textContent = diagnostic.message;
@@ -935,8 +1142,40 @@ export function renderSchemaEditor(options: SchemaEditorOptions): SchemaEditorBi
   return binding;
 }
 
-function controlIdSafe(pointer: string): string {
-  return controlIdFromPointer(pointer);
+/** A value that the provider does not list stays selectable, so that showing the field does not change it. */
+function withCurrent(values: unknown[], current: unknown): unknown[] {
+  return current === undefined || current === null || values.some((value) => Object.is(value, current))
+    ? values
+    : [current, ...values];
+}
+
+/** A shared definition is often titled with the name of its type, which says less than the field's own name. */
+function withoutTypeName(schema: JsonSchema, schemaPointer: string): JsonSchema {
+  if (typeof schema !== "object" || schema.title === undefined) return schema;
+  const definition = /^#?\/(?:\$defs|definitions)\/([^/]+)$/.exec(schemaPointer)?.[1];
+  if (definition !== schema.title) return schema;
+  const { title: _typeName, ...rest } = schema;
+  return rest;
+}
+
+function isContainer(classified: ClassifiedSchema): boolean {
+  if (classified.kind === "union") return !classified.scalar;
+  return ["object", "map", "array", "tuple"].includes(classified.kind);
+}
+
+function isScalarKind(kind: ClassifiedSchema): boolean {
+  if (kind.kind === "union") return kind.scalar;
+  return kind.kind === "scalar" || kind.kind === "enum" || kind.kind === "const";
+}
+
+/** Put a value at a pointer below otherwise empty parents; an undefined value stays absent. */
+function placeAt(pointer: string, value: unknown): unknown {
+  const tokens = parsePointer(pointer);
+  let node: unknown = value;
+  tokens.reverse().forEach((token, index) => {
+    node = index === 0 && node === undefined ? {} : { [token]: node };
+  });
+  return node;
 }
 
 function encodeToken(token: string): string {

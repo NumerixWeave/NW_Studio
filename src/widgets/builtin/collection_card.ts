@@ -7,12 +7,16 @@ import { applyJsonPatch } from "../../platform/document_store.ts";
 import { projectFieldState } from "../../platform/field_state.ts";
 import { POINTER_ABSENT, resolvePointer } from "../../authoring/pointers.ts";
 import { classifySchema, emptyValueForKind } from "../../schema/schema_features.ts";
+import { parsePointer } from "../../schema/schema_pointer.ts";
+import { resolveSchema } from "../../schema/schema_resolver.ts";
 import { schemaAtPointer } from "../schema_at_pointer.ts";
+import { forgetList } from "../../schema/compact_view.ts";
+import { itemText } from "../../platform/value_summary.ts";
 import type { JsonSchema } from "../../schema/schema_types.ts";
 import { mountFallbackEditor } from "../fallback_widget.ts";
 import type { WidgetFactory, WidgetInstance, WidgetMountContext } from "../widget_contract.ts";
 import { extraArray, extraString } from "../widget_contract.ts";
-import { controlId, setEnabled } from "../widget_host.ts";
+import { widgetControlId, setEnabled } from "../widget_host.ts";
 
 export const collectionCardFactory: WidgetFactory = {
   name: "collection-card",
@@ -48,12 +52,14 @@ export function mountCollectionCard(host: HTMLElement, context: WidgetMountConte
   section.appendChild(add);
   host.appendChild(section);
 
-  const itemSchema = itemSchemaOf(context.schema);
+  const schemaRoot = context.schemaRoot ?? context.schema;
+  const itemSchema = resolveSchema(schemaRoot, itemSchemaOf(context.schema), { schemaPointer: "" }).schema;
   const itemLabel = extraString(context.profile.extras, "itemLabel") ?? "Item";
   const itemLabelField = extraString(context.profile.extras, "itemLabelField") ?? "";
   const featureFields = extraArray(context.profile.extras, "featureFields") ?? [];
   const itemWidgets = itemWidgetSpecs(context.profile.extras);
-  const fallbackItemSchema = schemaWithoutItemWidgets(itemSchema, itemWidgets);
+  const ownedKeys = itemWidgetKeys(itemSchema, itemWidgets);
+  const fallbackItemSchema = titled(schemaWithoutKeys(itemSchema, ownedKeys), itemLabel);
   const children: WidgetInstance[] = [];
   let items: unknown[] = Array.isArray(context.value) ? context.value.slice() : [];
 
@@ -78,7 +84,7 @@ export function mountCollectionCard(host: HTMLElement, context: WidgetMountConte
       const header = document.createElement("header");
       header.className = "nw-widget-cards__header";
       const title = document.createElement("h4");
-      title.id = controlId(context.field.pointer, `card-${index}-title`);
+      title.id = widgetControlId(context, `card-${index}-title`);
       title.textContent = itemTitle(item, itemLabel, itemLabelField, index);
       card.setAttribute("aria-labelledby", title.id);
       const remove = document.createElement("button");
@@ -87,18 +93,23 @@ export function mountCollectionCard(host: HTMLElement, context: WidgetMountConte
       remove.textContent = "Remove";
       remove.setAttribute("data-remove-card", String(index));
       context.lifecycle.addListener(remove, "click", () => {
+        forgetList(context.compact, context.field.pointer);
         commit(items.filter((_, i) => i !== index));
       });
       header.append(title, remove);
       card.appendChild(header);
-      if (featureFields.length > 0) card.appendChild(renderFeatures(item, index));
+      const content = document.createElement("div");
+      content.className = "nw-widget-cards__content";
+      if (context.compact) header.insertBefore(renderFolding(item, index, content), remove);
+      if (featureFields.length > 0) content.appendChild(renderFeatures(item, index));
       const body = document.createElement("div");
-      card.appendChild(body);
+      content.appendChild(body);
+      card.appendChild(content);
       list.appendChild(card);
       for (const itemWidget of itemWidgets) {
         const pointer = relativePointer(itemWidget.pointer);
         const itemPointer = `${context.field.pointer === "/" ? "" : context.field.pointer}/${index}`;
-        const nestedSchema = schemaAtPointer(itemSchema, pointer);
+        const nestedSchema = schemaAtPointer(schemaRoot, pointer, itemSchema);
         const current = resolvePointer(item, pointer, POINTER_ABSENT);
         const child = context.widgets?.mount(body, {
           ref: {
@@ -108,6 +119,12 @@ export function mountCollectionCard(host: HTMLElement, context: WidgetMountConte
             extras: itemWidget.extras,
           },
           schema: nestedSchema,
+          schemaRoot,
+          idScope: context.idScope,
+          variantChoices: context.variantChoices,
+          compact: context.compact,
+          uiState: context.uiState,
+          diagnostics: context.diagnostics,
           profile: {
             label: itemWidget.label,
             description: "",
@@ -122,7 +139,7 @@ export function mountCollectionCard(host: HTMLElement, context: WidgetMountConte
           onAction: context.onAction,
           onPatch: (ops) => {
             const next = items.slice();
-            next[index] = applyJsonPatch(item ?? {}, ops.map((op) => stripItemPrefix(op, itemPointer)));
+            next[index] = applyJsonPatch(items[index] ?? {}, ops.map((op) => stripItemPrefix(op, itemPointer)));
             emit(next);
           },
         });
@@ -131,17 +148,62 @@ export function mountCollectionCard(host: HTMLElement, context: WidgetMountConte
       const child = mountFallbackEditor(body, {
         ...context,
         schema: fallbackItemSchema,
-        value: valueWithoutItemWidgets(item, itemWidgets),
+        schemaRoot,
+        value: valueWithoutKeys(item, ownedKeys),
         field: { ...context.field, pointer: "" },
+        basePointer: `${context.field.pointer === "/" ? "" : context.field.pointer}/${index}`,
         onPatch: (ops) => {
           const next = items.slice();
-          next[index] = applyJsonPatch(item ?? {}, ops);
+          next[index] = applyJsonPatch(items[index] ?? {}, ops);
           emit(next);
         },
       });
       children.push(child);
     });
     setEnabled(section, context.field.enabled, context.field.readOnly);
+  }
+
+  function cardKey(index: number): string {
+    return `card:${context.field.pointer}:${index}`;
+  }
+
+  function hasProblem(index: number): boolean {
+    const pointer = `${context.field.pointer}/${index}`;
+    return (context.diagnostics ?? []).some(
+      (item) =>
+        item.severity === "error" && (item.pointer === pointer || item.pointer?.startsWith(`${pointer}/`) === true)
+    );
+  }
+
+  /** In a list of several cards each one is a line of text until the user opens it. */
+  function renderFolding(item: unknown, index: number, content: HTMLElement): HTMLElement {
+    const open = context.compact?.open;
+    const line = document.createElement("div");
+    line.className = "nw-widget-cards__folding";
+    const summary = document.createElement("p");
+    summary.textContent = itemText(item, itemLabelField);
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "nw-button nw-button--quiet nw-button--small";
+    toggle.setAttribute("data-toggle-card", String(index));
+    const show = (visible: boolean): void => {
+      content.hidden = !visible;
+      summary.hidden = visible;
+      toggle.textContent = visible ? "Close" : "Change";
+      toggle.setAttribute("aria-expanded", String(visible));
+      toggle.setAttribute("aria-label", `${visible ? "Close" : "Change"} ${itemTitle(item, itemLabel, itemLabelField, index)}`);
+    };
+    // The card then stays open after the user has corrected the error.
+    if (hasProblem(index)) open?.add(cardKey(index));
+    show(items.length === 1 || open?.has(cardKey(index)) === true);
+    toggle.hidden = items.length === 1;
+    context.lifecycle.addListener(toggle, "click", () => {
+      if (content.hidden) open?.add(cardKey(index));
+      else open?.delete(cardKey(index));
+      show(content.hidden);
+    });
+    line.append(summary, toggle);
+    return line;
   }
 
   function renderFeatures(item: unknown, index: number): HTMLElement {
@@ -180,13 +242,14 @@ export function mountCollectionCard(host: HTMLElement, context: WidgetMountConte
   }
 
   context.lifecycle.addListener(add, "click", () => {
+    context.compact?.open.add(cardKey(items.length));
     commit([...items, emptyValueForKind(classifySchema(itemSchema, ""))]);
   });
   paint();
 
   return {
     update(next) {
-      if (next.value !== undefined) {
+      if ("value" in next) {
         items = Array.isArray(next.value) ? next.value.slice() : [];
         paint();
       }
@@ -216,7 +279,7 @@ function itemTitle(item: unknown, itemLabel: string, labelField: string, index: 
   if (labelField && item !== null && typeof item === "object" && !Array.isArray(item)) {
     const value = (item as Record<string, unknown>)[labelField];
     if (typeof value === "string" && value.trim()) return value;
-    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    if (typeof value === "number" || typeof value === "boolean") return `${itemLabel} ${value}`;
   }
   return `${itemLabel} ${index + 1}`;
 }
@@ -256,39 +319,38 @@ function relativePointer(pointer: string): string {
 }
 
 /**
- * A provider-declared nested widget owns its direct item property. Keep the
- * remaining schema-backed fields in the fallback editor, but do not render a
- * second unconstrained control for that same property.
+ * Item properties that a provider-declared nested widget edits. The fallback editor shows the
+ * other fields only, so that no property gets a second control.
  */
-function schemaWithoutItemWidgets(schema: JsonSchema, widgets: readonly ItemWidgetSpec[]): JsonSchema {
-  if (schema === true || schema === false || typeof schema !== "object") return schema;
-  const excluded = new Set(
+function itemWidgetKeys(schema: JsonSchema, widgets: readonly ItemWidgetSpec[]): Set<string> {
+  const properties = typeof schema === "object" ? schema.properties ?? {} : {};
+  return new Set(
     widgets
-      .map((widget) => relativePointer(widget.pointer))
-      .filter((pointer) => /^\/[^/]+$/.test(pointer))
-      .map((pointer) => pointer.slice(1).replace(/~1/g, "/").replace(/~0/g, "~"))
+      .map((widget) => parsePointer(relativePointer(widget.pointer)))
+      .filter((tokens) => tokens.length === 1)
+      .map((tokens) => tokens[0] as string)
+      .filter((key) => Object.prototype.hasOwnProperty.call(properties, key))
   );
-  if (excluded.size === 0 || !schema.properties) return schema;
-  const properties = Object.fromEntries(
-    Object.entries(schema.properties).filter(([key]) => !excluded.has(key))
-  );
-  const required = Array.isArray(schema.required)
-    ? schema.required.filter((key) => !excluded.has(key))
-    : schema.required;
-  return { ...schema, properties, ...(required ? { required } : {}) };
 }
 
-function valueWithoutItemWidgets(value: unknown, widgets: readonly ItemWidgetSpec[]): unknown {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
-  const excluded = new Set(
-    widgets
-      .map((widget) => relativePointer(widget.pointer))
-      .filter((pointer) => /^\/[^/]+$/.test(pointer))
-      .map((pointer) => pointer.slice(1).replace(/~1/g, "/").replace(/~0/g, "~"))
-  );
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).filter(([key]) => !excluded.has(key))
-  );
+/** The frame of a card names the item, not the type behind it. */
+function titled(schema: JsonSchema, title: string): JsonSchema {
+  return typeof schema === "object" ? { ...schema, title } : schema;
+}
+
+function schemaWithoutKeys(schema: JsonSchema, keys: ReadonlySet<string>): JsonSchema {
+  if (typeof schema !== "object" || keys.size === 0) return schema;
+  const { properties = {}, required, ...rest } = schema;
+  return {
+    ...rest,
+    properties: Object.fromEntries(Object.entries(properties).filter(([key]) => !keys.has(key))),
+    ...(required ? { required: required.filter((key) => !keys.has(key)) } : {}),
+  };
+}
+
+function valueWithoutKeys(value: unknown, keys: ReadonlySet<string>): unknown {
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !keys.has(key)));
 }
 
 function stripItemPrefix(op: { op: string; path: string; value?: unknown }, prefix: string) {

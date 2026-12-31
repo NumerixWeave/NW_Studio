@@ -50,10 +50,11 @@ export function isSelectableStatus(status: string): boolean {
 
 function installedAppToCatalog(row: InstalledApp): CatalogApp {
   const appId = row.app_id;
-  const title = row.manifest?.title;
+  // A service before protocol 1.4 has the title of the manifest only.
+  const name = [row.label, row.manifest?.title].find((text) => typeof text === "string" && text.trim() !== "");
   return {
     appId,
-    label: typeof title === "string" && title.trim().length > 0 ? title : appId,
+    label: name ?? appId,
     status: (row.status ?? "") as AppStatus | string,
   };
 }
